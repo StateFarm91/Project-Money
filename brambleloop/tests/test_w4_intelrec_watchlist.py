@@ -158,6 +158,14 @@ def test_offline_observation_to_lesson_through_the_real_job_system():
     """OFFLINE, NOT PRODUCTION: observation -> validation -> Laura -> department -> lesson."""
     db = _db()
     _with_reader(Reader())
+    # ENG-P0-PIPELINE-2: a stop stands only while today's radar rule still reads the concepts
+    # it measured as measured failures (`watchlist.reopen_mismeasured_stops`). The fixture's
+    # `_measured` writes synthetic below-bar scores for the hats pool slugs, which today's
+    # rule reads differently (#88 placeholders, a certified rebuild), so the fixture states
+    # its premise: these are genuine measured failures today. The repair itself is tested in
+    # tests/test_p0_mismeasured_stop.py.
+    real_verdict = watchlist.slug_verdict_today
+    watchlist.slug_verdict_today = lambda db, slug, today: "measured_failure"
     try:
         scan = _run(db, "intel.watchlist_scan", {"force": True})
         assert scan["ran"] and scan["observed"] == 3 + SEEDS, scan
@@ -221,6 +229,7 @@ def test_offline_observation_to_lesson_through_the_real_job_system():
         assert mine and mine[0]["last"] == "deferred_by_lesson", later
     finally:
         watchlist.reader_factory = None
+        watchlist.slug_verdict_today = real_verdict
 
 
 def _measured(db, ids, *, promoted, status=JobStatus.DONE, scored=True, score=None,

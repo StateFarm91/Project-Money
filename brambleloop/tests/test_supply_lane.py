@@ -390,7 +390,9 @@ def test_factory_visibility_supply_counts_use_fixed_vocabulary_only():
                       # ENG-SUPPLY-FEED (tests/test_supply_feed.py pins their vocabulary)
                       "allowance", "ready_by_pod", "ready_by_research", "last_admit",
                       # ENG-ADMIT-TO-BUILD (tests/test_admit_to_build.py pins its vocabulary)
-                      "after_admission_24h"}, sorted(v)
+                      "after_admission_24h",
+                      # ENG-P0-PIPELINE-2 (tests/test_p0_mismeasured_stop.py pins it)
+                      "stopped_arenas"}, sorted(v)
     assert set(v["pool_by_state"]) <= set(P.STATES) | {"unrecognised"}, v["pool_by_state"]
     from brambleloop.runtime.release_recovery import CHAIN_STAGE_JOBS
 
