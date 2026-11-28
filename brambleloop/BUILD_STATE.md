@@ -23,6 +23,23 @@ deployed); 6 are not; 2 name no resolvable branch.
 
 ---
 
+## ENG-P0-GAPS — 2026-11-28 (branch eng/p0-gaps from 91a14f6cc, NOT merged, NOT deployed)
+
+The gap table is `research/P0-ACCEPTANCE-GAPS.md`. It maps each of the 7 P0 items, the applicable spec 03 tests and every D-OWNER ruling to code and tests, and it lists the owner actions. No production rows were read. Four fixes were made, each with a test that failed before it:
+- 5e0e66b, real learning. Etsy receipt orders (`orders_ingest`) carried no `provenance`, so `learning.commerce_lessons`, which reads only `real` rows, could never learn from a real sale. They are now marked real. Commerce lessons now count orders through `orders_ingest.standing`, so a voided order is a refund, never an order.
+- 8dbd76a, Gate E. `release_gates.for_publish` now also refuses on an open halting incident bound to no product, such as `release.unproven_build`. Audit F-02 already read these as company-wide; the readback counted them, and enforcement ignored them. Only `for_publish` reads them; certification, supply and marketing are unchanged.
+- 527a9e0, SHADOW exit. `core.phase.record_transition` refuses an upward move on a build that the boot guard forced to shadow, naming the guard's reasons. A move down is never refused.
+- 3d0fd9c, test only. Every one of the 153 cadences has a handler and a permitted agent.
+
+Correction to P0-PIPELINE (4) below: the `creative.grid_tournament` AttributeError was root-caused and fixed in 05f5df6 (`visual/hero_candidates.py`). A weekly success in production is still unobserved.
+
+Still open:
+- Post-activation read-back checks only `state`.
+- The real incident write of the sale-stall sweep is untested.
+- There is no Command Center control for an upward phase move.
+
+---
+
 ## ENG-COASTER-SIDES — 2026-11-28 (branch eng/coaster-sides from e0603dc3b, NOT merged, NOT deployed)
 
 Production 2026-11-26 (as reported in the lane brief; production rows and pixels NOT read here):
