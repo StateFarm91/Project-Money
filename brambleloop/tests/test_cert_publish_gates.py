@@ -394,6 +394,26 @@ def test_a_halting_incident_blocks_store_publish_before_any_upload():
         _resolve(db, iid)
 
 
+def test_a_company_wide_halting_incident_blocks_store_publish():
+    """ENG-P0-GAPS (Gate E; audit F-02). A halting P1 bound to NO product -- the boot guard's
+    `release.unproven_build` is one -- halts the company. The readback already counted it as
+    a `global_halting_incident`, but `for_publish` read only this product's rows and the
+    `systemic-halt:` row, so it published past it."""
+    st = chain()
+    db = st["db"]
+    iid = _halt(db, None, "release.unproven_build")
+    try:
+        job = _publish_past_shadow(db, "gates-global-halt-publish",
+                                   {"slug": st["slug"], "version": st["version"]})
+        assert job.status == JobStatus.DONE, (job.status, job.last_error)
+        assert job.outputs["blocked"] is True and job.outputs["published"] is False
+        assert any("company-wide" in r and "release.unproven_build" in r
+                   for r in job.outputs["reasons"]), job.outputs["reasons"]
+        assert "upload reached" not in (job.last_error or "")
+    finally:
+        _resolve(db, iid)
+
+
 def test_a_halting_incident_blocks_marketing_schedule():
     st = chain()
     db = st["db"]
