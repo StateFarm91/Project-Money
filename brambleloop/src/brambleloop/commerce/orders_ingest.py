@@ -84,6 +84,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
+from . import evidence_provenance as _ep
+
 SCOPE = "transactions_r"
 OPERATION = "getShopReceipts"
 SOURCE = "etsy_receipts"
@@ -653,7 +655,8 @@ def _reconcile_existing(s, order, line: dict, money: dict, ledger) -> list[str]:
     order.fees_cad = round(fees_cad, 2)
     order.contribution_cad = round(money["revenue_cad"] - fees_cad, 2)
     order.refunded = line["state"] in (FULLY_REFUNDED, CANCELLED)
-    order.detail = {**detail, "state": line["state"], "state_why": line["state_why"],
+    order.detail = {**detail, _ep.KEY: _ep.REAL,
+                    "state": line["state"], "state_why": line["state_why"],
                     "receipt_status": line.get("status", ""),
                     "source_revision": line["revision"],
                     # What the RECEIPT says was refunded; a larger refund Etsy's ledger
@@ -961,6 +964,10 @@ def _record_line(db, line: dict, history: dict[str, list[dict]]) -> dict:
                                           "on the receipt says which")},
                   "money": {"fx": money["fx"], "fees": money["fees"],
                             "contribution_basis": money["contribution_basis"]}}
+        # ENG-P0-GAPS: a line read from Etsy's own receipts is real evidence (WS5 E4).
+        # Without the mark every learner that reads only `real` rows
+        # (`learning.commerce_lessons`) ignored every real sale.
+        detail = _ep.mark(detail, _ep.REAL)
         customer = cohorts.record_customer(
             db, line["customer_ref"], at=line["paid_at"], acquisition_source="unknown",
             first_product_slug=slug, first_category=category, first_season=season,
@@ -1009,6 +1016,10 @@ def _record_line(db, line: dict, history: dict[str, list[dict]]) -> dict:
         if not order.get("created"):
             row = s.scalar(select(Order).where(Order.external_ref == ref))
             reconciled = _reconcile_existing(s, row, line, money, ledger_row)
+            if row is not None and row.source == SOURCE and not _ep.learnable(row.detail):
+                # A receipt order recorded before ENG-P0-GAPS carries no mark; the re-read
+                # receipt is the same real evidence, so it is marked now (idempotent).
+                row.detail = _ep.mark(row.detail, _ep.REAL)
         current = s.scalar(select(Order).where(Order.external_ref == ref))
         if current is not None and (current.detail or {}).get("state") == line["state"]:
             if (current.detail or {}).get("revenue_unknown"):

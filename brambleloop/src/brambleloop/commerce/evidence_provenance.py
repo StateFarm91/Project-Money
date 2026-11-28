@@ -8,7 +8,8 @@ fixture, a hand-inserted row or a half-written export could steer what the compa
 Now the row says what it is, in `detail["provenance"]`:
 
 * `real`      -- written by the owner-export intake AND read back field-for-field (its round
-                 trip matched). Nothing else in production sets it.
+                 trip matched), or an order line read from Etsy's own receipts by
+                 `commerce.orders_ingest` (ENG-P0-GAPS). Nothing else in production sets it.
 * `synthetic` -- a fixture, a rehearsal, a demonstration. Never learned from.
 
 A row with no provenance is treated like a synthetic one: every learner reads only `real`

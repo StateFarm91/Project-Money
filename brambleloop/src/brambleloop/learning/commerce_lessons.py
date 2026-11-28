@@ -33,6 +33,7 @@ def readings(db) -> dict[str, dict]:
     """Per product slug: real visits, favourites, orders and refunds."""
     from sqlalchemy import select
 
+    from ..commerce import orders_ingest
     from ..commerce.evidence_provenance import learnable
     from ..core.models import ListingOutcome, Order
 
@@ -45,13 +46,22 @@ def readings(db) -> dict[str, dict]:
                                                 "refunds": 0})
             d["visits"] += int(r.visits or 0)
             d["favourites"] += int(r.favourites or 0)
+        # ENG-P0-GAPS: one definition of an order (`orders_ingest.standing`). A countable
+        # order is a sale; a voided one (refunded in full or cancelled) is a refund and never
+        # an order; an unreconciled or held one is UNKNOWN and moves nothing.
+        held = orders_ingest.held_refs(s)
         for o in s.scalars(select(Order)):
             if not learnable(o.detail):
                 continue
+            standing = orders_ingest.standing(o, held)
+            if standing not in (orders_ingest.STANDING_COUNTABLE, orders_ingest.STANDING_VOIDED):
+                continue
             d = out.setdefault(o.product_slug, {"visits": 0, "favourites": 0, "orders": 0,
                                                 "refunds": 0})
-            d["orders"] += 1
-            d["refunds"] += 1 if o.refunded else 0
+            if standing == orders_ingest.STANDING_COUNTABLE:
+                d["orders"] += 1
+            else:
+                d["refunds"] += 1
     return out
 
 
