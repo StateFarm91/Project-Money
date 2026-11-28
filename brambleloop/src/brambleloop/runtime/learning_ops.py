@@ -50,3 +50,24 @@ def handle_learning_loops(ctx: JobContext) -> dict:
             "benchmark_lessons": {"created": len(bench.get("created") or ()),
                                   "updated": len(bench.get("updated") or ())},
             "work_done": pat["work_done"] + com["work_done"] + bench["work_done"]}
+
+
+OWN_JOB_TYPE = "learning.own_outcomes"
+
+
+@handlers.register(OWN_JOB_TYPE)
+def handle_own_outcomes(ctx: JobContext) -> dict:
+    """OWN-LEARN: lessons from our own judged image frames, repairs and pattern outcomes, the
+    levers' effect measured and the lessons that did not help retired
+    (`learning.own_outcomes`). Reads this database only: no model, network or spend."""
+    from ..learning import own_outcomes
+
+    out = own_outcomes.cycle(ctx.db)
+    ctx.audit(OWN_JOB_TYPE, detail={k: out[k] for k in ("image", "repair", "pattern",
+                                                        "insufficient", "commerce")}
+              | {"measure": {k: (len(v) if isinstance(v, list) else v)
+                             for k, v in out["measure"].items()}})
+    return {"ran": True, **{k: out[k] for k in ("image", "repair", "pattern", "insufficient",
+                                                "commerce")},
+            "measured": out["measure"]["measured"], "retired": len(out["measure"]["retired"]),
+            "work_done": out["work_done"]}

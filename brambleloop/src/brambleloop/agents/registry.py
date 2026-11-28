@@ -1072,7 +1072,9 @@ DEFAULT_AGENTS.extend([
                             # OPUS2-P0: knowledge gaps and reference recommendations.
                             "learning.knowledge_gaps",
                             # ENG-LEARN: pattern + commerce learning loops (DB only).
-                            "learning.loops"],
+                            "learning.loops",
+                            # OWN-LEARN: own-outcome lessons (DB only).
+                            "learning.own_outcomes"],
          authority=Authority.GREEN, daily_cost_ceiling_cad=0.0),
     dict(name="integration_steward",
          description="Integration: re-verifies the Etsy API surface, provider credentials "

@@ -433,6 +433,7 @@ class Flux3Generator:
             rules = dict(rel.rules)
             rules["negatives"] = list(rules.get("negatives") or []) + extra
             rel = S.Release(**{**rel.__dict__, "rules": rules})
+        rel = self._own_lessons(rel, slug=slug, role=role, attempt=attempt)
         work = str(self._root / f"{slug}-{release[:12]}" / f"{role}-{attempt}")
         laura = self._laura_paths(references)
         kw = dict(renderer=self.renderer, work_dir=work, db=self.db)
@@ -531,6 +532,26 @@ class Flux3Generator:
                 "cost_cad": r.get("cost_cad"), "latency_s": round(time.time() - started, 3),
                 "cost_basis": (r.get("price") or {}).get("basis") or "generator receipt",
                 "identity_evidence": r}
+
+    def _own_lessons(self, rel, *, slug: str, role: str, attempt: int):
+        """OWN-LEARN: the negatives our own rejected frames taught for this family and role
+        (`learning.own_outcomes.apply_emphasis`), after the release's and a repair's own.
+        A prompt emphasis only: no gate, cap or threshold moves. Unreadable is no change."""
+        if self.db is None:
+            return rel
+        try:
+            from ..learning import own_outcomes
+            from ..learning.image_lessons import family_of
+
+            rules = own_outcomes.apply_emphasis(
+                self.db, dict(rel.rules), family=family_of(slug), role=role,
+                subject={"run_key": self.current_run_key or "", "role": role,
+                         "attempt": int(attempt)})
+        except Exception:  # noqa: BLE001 - a lesson is never a reason a generation fails
+            return rel
+        if rules.get("negatives") == (rel.rules or {}).get("negatives"):
+            return rel
+        return S.Release(**{**rel.__dict__, "rules": rules})
 
     def _manual(self, rel, slug, version, release, *, role, brief, references, outfit, laura,
                 repair, kw):

@@ -152,7 +152,20 @@ def readback(db, *, now: datetime | None = None) -> dict:
         # LEARN-PROOF: benchmark teardown lessons applied per department; UNKNOWN, never 0,
         # where it was not measured (`benchmark_lessons.readback`).
         "benchmark_lessons": _benchmark(db),
+        # OWN-LEARN: lessons from our OWN outcomes (judged frames, repairs, pattern releases):
+        # written, applied, measured, retired. Counts only (`own_outcomes.readback`).
+        "own_outcomes": _own(db),
     }
+
+
+def _own(db) -> dict:
+    from . import own_outcomes
+
+    try:
+        return {"readable": True, **own_outcomes.readback(db)}
+    except Exception as exc:  # noqa: BLE001 - unreadable is UNKNOWN, never zero
+        return {"readable": False, "error_class": type(exc).__name__[:80],
+                "image": stats.UNKNOWN, "pattern": stats.UNKNOWN}
 
 
 def _benchmark(db) -> dict:
