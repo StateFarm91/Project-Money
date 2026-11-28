@@ -226,11 +226,13 @@ def test_only_a_hold_on_the_unqualified_floor_is_eligible():
         {**ELIGIBLE, "conditioning_proven": False},
         {**ELIGIBLE, "fixture_only": True},
     ]
+    assert len(bad) == 8
     for c in bad:
         assert not IG.review_eligible(c)[0], c
     db = T._db()
     with _Ruled():
         _review(db)
+        assert bad
         for c in bad:
             assert IG.owner_review_identity(db, SHA, c) is None, c
 
