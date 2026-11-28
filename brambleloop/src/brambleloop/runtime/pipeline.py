@@ -1525,10 +1525,12 @@ def handle_cir_draft(ctx: JobContext) -> dict:
             name_problems = [str(p)[:200] for p in name_truth(cir, None)]
         except Exception as exc:  # noqa: BLE001 - a reading, never a reason to fail a draft
             name_problems = [f"UNKNOWN: {type(exc).__name__}"]
+    cir, own = _own_pre_compile(ctx, cir, family=route["family"])
     advice = _learning_advice(ctx, cir, family=route["family"])
     ctx.audit("cir.drafted", artifact=f"{cir.slug}@{cir.version}",
               detail={"source": "concept_to_cir fallback", "construction": route["family"],
                       "name_truth": name_problems, "learning_advice": advice,
+                      "own_lessons_applied": own,
                       "provenance": ("recorded" if cir.provenance is not None
                                      else "UNKNOWN: " + lineage["why"]),
                       "benchmarks_consulted": (list(cir.provenance.benchmarks_consulted)
@@ -1538,6 +1540,20 @@ def handle_cir_draft(ctx: JobContext) -> dict:
     return {"artifact": f"{cir.slug}@{cir.version}", "drafted": True,
             "construction": route["family"], "rows": len(cir.components[0].rows),
             "learning_advice": advice}
+
+
+def _own_pre_compile(ctx: JobContext, cir: CIR, *, family: str = ""):
+    """OWN-LEARN: a compile defect our own designs in this family keep hitting, and that a
+    deterministic `cir.revise` rule answers, is repaired now instead of after the failed
+    compile (`learning.own_outcomes.pre_compile_repair`). The compiler and the certificate
+    still decide; a revision that does not compile is discarded. Never fails a draft."""
+    try:
+        from ..learning import own_outcomes
+
+        revised, keys = own_outcomes.pre_compile_repair(ctx.db, cir, family=str(family or ""))
+        return revised, keys
+    except Exception:  # noqa: BLE001 - a lesson is never a reason a draft fails
+        return cir, []
 
 
 def _learning_advice(ctx: JobContext, cir: CIR, *, family: str = "") -> dict:
@@ -3978,6 +3994,7 @@ WORK_KEYS: dict[str, tuple[str, ...]] = {
     # OPUS2-P0: lessons published or withdrawn from measured listing performance.
     "improve.commercial_lessons": ("work_done",),
     "learning.loops": ("work_done",),
+    "learning.own_outcomes": ("work_done",),
     # OPUS2-P0 (P0-LEARNING-GAPS): gaps recorded or reference purchases recommended.
     "learning.knowledge_gaps": ("work_done",),
     "listing.cross_sell_graph": ("work_done",),

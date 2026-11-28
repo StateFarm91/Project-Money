@@ -1852,6 +1852,8 @@ def _run_stage(db, inputs: dict, *, follow, generator=None, judges=None) -> dict
             # side view judged with it), naming the gate's codes -- not a blind regeneration.
             fix = (_correction_refs(db, prior) if repair and getattr(
                 gen, "accepts_manual_method", False) else {})
+            if fix:
+                fix = _own_repair_strategy(db, key, repair, fix, attempt=attempt)
             side = None
             if recovered is None and is_vessel_release(db, slug, version):
                 # IMAGE-AD (V2): a vessel is verified from a top-down and a side view of it
@@ -4700,6 +4702,28 @@ def _repick_outfit(db, listing: str, current: str) -> dict:
     except outfits.OutfitRefused as exc:
         return {"replaced": False, "why": str(exc)}
     return outfits.replace(db, current, o["outfit_id"], listing)
+
+
+def _own_repair_strategy(db, key: str, repair: dict, fix: dict, *, attempt: int) -> dict:
+    """OWN-LEARN: when our own repairs show the targeted edit keeps failing to clear one of
+    these codes (`learning.own_outcomes.repair_strategy`), regenerate with the same routed
+    negatives instead of editing the failed frame. A repair-strategy choice only: the attempt
+    cap, the budget and every gate are unchanged. Unreadable keeps the default edit."""
+    try:
+        from ..learning import own_outcomes
+
+        pick = own_outcomes.repair_strategy(db, codes=(repair or {}).get("codes") or ())
+        if pick["strategy"] != own_outcomes.REGENERATE:
+            return fix
+        for role in (ANCHOR_ROLE, ANCHOR_SIDE_ROLE):
+            if fix.get("anchor" if role == ANCHOR_ROLE else "side"):
+                for k in pick["lessons"]:
+                    own_outcomes.record_applied(db, k, loop=own_outcomes.LOOP_REPAIR,
+                                                subject={"run_key": key, "role": role,
+                                                         "attempt": int(attempt)})
+    except Exception:  # noqa: BLE001 - a lesson is never a reason a repair fails
+        return fix
+    return {}
 
 
 def _repair_for(best: dict | None) -> dict | None:

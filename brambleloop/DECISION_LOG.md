@@ -5137,3 +5137,29 @@ How it is recorded:
 The Anthropic vision probe (`ops.capability_probes`, 6-hourly, reuse rule in `vision_probe_if_due`) then decides whether the `image_vision` gate opens. A key alone never opens it.
 
 Tests: `tests/test_owner_photo_vision.py` (5). `test_owner_directive_approve_all` and `test_b19_security_directive` now scope their "never renewed" assertions to the original directive's triples.
+
+
+## OWN-LEARN — 2026-11-28 (lane eng/own-learning)
+
+- **Decision.** Lessons from our own outcomes are learned from real rows only (judged image
+  frames, anchor repairs, pattern observations) by a narrower question than the older loops
+  ask: does one named failure keep happening in one scope? A lesson needs at least 5 judged
+  observations, at least 3 carrying the code and a rate of at least 0.25. Below that the
+  scope is "insufficient evidence" and nothing is written. Each lesson keeps its provenance
+  (ids, counts, window, method versions), fixed at creation.
+- **Levers only, never gates.** A lesson acts through a prompt emphasis (the code's routed
+  negatives from attempt 1), a repair-strategy choice (regenerate instead of a targeted edit
+  that keeps failing) or a draft-time `cir.revise` rule. No gate, cap, threshold, attempt
+  limit or budget is read or moved. A code with no lever is stored with `lever: None` and is
+  never counted as applied.
+- **Measured, then kept or retired.** The effect is read on exactly the subjects each lesson
+  was applied to. At 5 outcomes, a lesson stays only if the targeted failure rate fell by at
+  least 0.15 (repair: the clear rate rose by at least 0.15). Otherwise it is retired, and a
+  retired key is never re-derived. The thresholds are deliberately looser than
+  `learning.stats` (40 per arm, p < 0.002). These lessons choose between existing safe
+  levers, where a wrong lesson costs at most one prompt difference until it is measured and
+  retired. Promotions of templates still need the strict tests.
+- **Separate accounting.** Applications are `own_applied` effect rows, so the benchmark
+  readback's per-department `applied` counts are not inflated by them.
+- **Commerce** stays UNMEASURED until real orders exist; nothing is simulated.
+- **Reversible.** Yes: drop the cadence, or retire the rows; the levers read active rows only.

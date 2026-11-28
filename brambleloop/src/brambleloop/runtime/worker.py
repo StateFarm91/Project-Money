@@ -676,6 +676,10 @@ CADENCES: list[tuple[str, str, str, int]] = [
     # ENG-LEARN: engineering outcomes into measured parameter-region lessons, and real
     # commerce readings into the same lesson store. Daily; DB only.
     ("learning_loops", "analyst", "learning.loops", 24 * 60 * 60),
+    # OWN-LEARN: lessons from our own judged frames, repairs and pattern outcomes; applied
+    # through prompt emphasis / repair strategy, measured, retired when they do not help.
+    # Six-hourly; DB only, CA$0.
+    ("own_outcome_learning", "analyst", "learning.own_outcomes", 6 * 60 * 60),
     # OPUS2-P0 (P0-LEARNING-GAPS): knowledge gaps into capped owner-approval reference
     # recommendations. Weekly, CA$0, never buys.
     ("knowledge_gaps", "analyst", "learning.knowledge_gaps", 7 * 24 * 60 * 60),

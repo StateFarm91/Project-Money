@@ -617,6 +617,9 @@ UPSTREAM_INPUTS: dict[str, tuple[str, ...]] = {
     # declared WORK_KEYS), never on a bare `ran: true`.
     "learning.loops": ("cir.compile", "gate.certify", "cir.draft", "listing.outcomes",
                        "commerce.orders_ingest"),
+    # OWN-LEARN: judged frames (image production) and engineering outcomes.
+    "learning.own_outcomes": ("visual.image_production", "cir.compile", "gate.certify",
+                              "cir.draft", "visual.controlled_experiment"),
     # The image learning loop (it replaced the superseded provider benchmark) reads judged
     # frames: a production or controlled run that made candidates.
     "creative.image_benchmark": ("visual.image_production", "visual.controlled_experiment"),
@@ -888,7 +891,8 @@ FREE_JOB_TYPES: frozenset[str] = frozenset({
     "intel.benchmark_shopping",
     "intel.children_portfolio", "intel.panel_discovery", "intel.pod_learning",
     "intel.scan_evidence", "intel.watchlist_compare", "intel.watchlist_scan", "learn.scan",
-    "learning.knowledge_gaps", "learning.loops", "listing.cross_sell_graph", "listing.outcomes",
+    "learning.knowledge_gaps", "learning.loops", "learning.own_outcomes",
+    "listing.cross_sell_graph", "listing.outcomes",
     "listing.package", "listing.search_visibility_aging", "listing.search_visibility_watch",
     "sale.pipeline_sweep",
     "listing.taxonomy_refresh", "listing.window_captures", "mjs.reviews", "mjs.scan",
@@ -1455,6 +1459,7 @@ JOB_BANDS: dict[str, str] = {
     "improve.commercial_lessons": "exploration",  # learning, like improve.*
     "learning.knowledge_gaps": "exploration",     # learning gaps -> capped owner recommendations
     "learning.loops": "exploration",              # ENG-LEARN: measured lessons, like improve.*
+    "learning.own_outcomes": "exploration",       # OWN-LEARN: own-outcome lessons
     "physical.photo": "truth_defect",
     "physical.upgrade_impact": "exploration",
     "visual.identity_drift": "truth_defect",

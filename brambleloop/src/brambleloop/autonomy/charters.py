@@ -379,7 +379,9 @@ CHARTERS: tuple[Charter, ...] = (
        # OPUS2-P0 (P0-LEARNING-GAPS): knowledge gaps and reference recommendations.
        job_types={"learning.knowledge_gaps",
                   # ENG-LEARN: the pattern and commerce learning loops.
-                  "learning.loops"},
+                  "learning.loops",
+                  # OWN-LEARN: lessons from our own outcomes.
+                  "learning.own_outcomes"},
        generatable=("improve.mine", "improve.retrospective", "improve.measure",
                     "improve.sandbox", "improve.monitor", "learn.scan",
                     "autonomy.department_review"),
