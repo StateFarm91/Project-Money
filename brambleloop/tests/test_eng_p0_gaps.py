@@ -5,6 +5,14 @@
    evidence, but it carried no `provenance` mark, so `learning.commerce_lessons` (which reads
    only `real` rows) could never learn from a single real sale. And a refunded or cancelled
    order counted as an order there.
+2. Gate E: a publication-halting incident bound to no product (the boot guard's
+   `release.unproven_build`) did not stop `for_publish` -- tested in
+   tests/test_cert_publish_gates.py::test_a_company_wide_halting_incident_blocks_store_publish
+   (it needs that suite's certified chain).
+3. SHADOW exit: `core.phase.record_transition` recorded an upward move on a build the boot
+   guard had forced to SHADOW (no release-eligible record for its tree). The recorded phase
+   then disagreed with the effective one and a P1 mismatch opened; the owner was never told
+   why. An upward move is now refused, naming the boot guard's reasons.
 
 Run: cd brambleloop && PYTHONPATH=src $PY tests/test_eng_p0_gaps.py
 """
@@ -132,6 +140,101 @@ def test_1_an_order_without_provenance_still_teaches_nothing():
         s.add(Order(customer_id=c.id, external_ref="hand-1", product_slug="synthetic-product",
                     revenue_cad=10.0, detail={}))
     assert CL.readings(db) == {}
+
+
+# ---------------------------------------------------------------------------
+# 3. An upward phase transition is refused on a build the boot guard forced to SHADOW
+
+TOKEN = "eng-p0-gaps-synthetic-owner-credential-not-a-secret"
+
+
+def _phase_db():
+    _n[0] += 1
+    db = Database(f"sqlite:///{_TMP}/phase{_n[0]}.db")
+    db.create_all()
+    return db
+
+
+def _boot(result):
+    from brambleloop.ops import release_record
+
+    saved = dict(release_record.BOOT)
+    release_record.BOOT.clear()
+    release_record.BOOT.update(result)
+    return saved
+
+
+def _restore(saved):
+    from brambleloop.ops import release_record
+
+    release_record.BOOT.clear()
+    release_record.BOOT.update(saved)
+
+
+FORCED = {"enforced": True, "ok": False, "action": "forced_shadow",
+          "reasons": ["no committed release record names this build's tree digest"]}
+
+
+def test_3_an_upward_transition_on_a_forced_shadow_build_is_refused():
+    from unittest.mock import patch
+
+    from brambleloop.core import phase as P
+    from phase_fixture import synthetic_evidence, synthetic_readiness
+
+    db = _phase_db()
+    saved = _boot(FORCED)
+    try:
+        with patch.dict(os.environ, {"BRAMBLELOOP_OPS_TOKEN": TOKEN}):
+            try:
+                P.record_transition(db, authorization=TOKEN, to="staging", reason="up",
+                                    evidence_refs=synthetic_evidence(db),
+                                    readiness_verdict=synthetic_readiness)
+                raise AssertionError("an upward move was recorded on a forced-SHADOW build")
+            except ValueError as exc:
+                assert "boot guard" in str(exc) and "tree digest" in str(exc), exc
+            # A move down (rollback) is always possible.
+    finally:
+        _restore(saved)
+
+
+def test_3_an_upward_transition_on_a_proven_build_is_recorded():
+    from unittest.mock import patch
+
+    from brambleloop.core import phase as P
+    from phase_fixture import synthetic_evidence, synthetic_readiness
+
+    db = _phase_db()
+    for boot in ({"enforced": True, "ok": True, "action": "none"},
+                 {"enforced": False, "ok": False, "action": "none"}, {}):
+        saved = _boot(boot)
+        try:
+            with patch.dict(os.environ, {"BRAMBLELOOP_OPS_TOKEN": TOKEN}):
+                out = P.record_transition(db, authorization=TOKEN, to="staging", reason="up",
+                                          evidence_refs=synthetic_evidence(db),
+                                          readiness_verdict=synthetic_readiness)
+                assert out["to"] == "staging", out
+                P.record_transition(db, authorization=TOKEN, to="shadow", reason="back")
+        finally:
+            _restore(saved)
+
+
+def test_3_a_rollback_to_shadow_is_never_refused_by_the_boot_guard():
+    from unittest.mock import patch
+
+    from brambleloop.core import phase as P
+    from phase_fixture import synthetic_evidence, synthetic_readiness
+
+    db = _phase_db()
+    with patch.dict(os.environ, {"BRAMBLELOOP_OPS_TOKEN": TOKEN}):
+        P.record_transition(db, authorization=TOKEN, to="staging", reason="up",
+                            evidence_refs=synthetic_evidence(db),
+                            readiness_verdict=synthetic_readiness)
+        saved = _boot(FORCED)
+        try:
+            out = P.record_transition(db, authorization=TOKEN, to="shadow", reason="rollback")
+            assert out["to"] == "shadow", out
+        finally:
+            _restore(saved)
 
 
 if __name__ == "__main__":

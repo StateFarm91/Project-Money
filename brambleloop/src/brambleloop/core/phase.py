@@ -308,6 +308,27 @@ def _readiness_at_transition(db, to: str, evaluator) -> dict:
     return out
 
 
+def _refuse_on_forced_shadow(to: str) -> None:
+    """ENG-P0-GAPS: a move up is refused on a build the boot guard forced to SHADOW.
+
+    Without a committed release-eligible record for the running tree the boot guard pins the
+    effective phase to shadow (`ops.release_record.apply_at_import`), so a recorded move up
+    could never take effect: it only made the recorded and effective phases disagree (a P1
+    mismatch) without saying why. The owner is told the guard's own reasons instead. A move
+    down is never refused. Reads the boot verdict of this process only; no verdict (tests, a
+    local run) is not a forced build.
+    """
+    from ..ops import release_record
+
+    boot = release_record.BOOT
+    if boot.get("action") == "forced_shadow" or (boot.get("enforced") and boot.get("ok") is False):
+        reasons = "; ".join(map(str, (boot.get("reasons") or [])[:3])) or "unstated"
+        raise ValueError(f"the boot guard forced this build to shadow ({reasons}); a move to "
+                         f"{to!r} cannot take effect until a release-eligible full-suite record "
+                         f"for this exact tree is committed and deployed "
+                         f"(ops/deploy_guard.py record)")
+
+
 def record_transition(db, *, authorization, to, reason, evidence_refs=None,
                       env: dict | None = None, readiness_verdict=None) -> dict:
     """Write one sealed, chained PhaseTransition under the owner credential.
@@ -371,6 +392,7 @@ def record_transition(db, *, authorization, to, reason, evidence_refs=None,
             missing = [k for k in REQUIRED_UPWARD_REFS if k not in refs]
             if missing:
                 raise ValueError(f"an upward phase transition must cite evidence refs {missing}")
+            _refuse_on_forced_shadow(to)
             evidence = _resolve_evidence(s, to, refs, now_dt)
         return rows, c, current, evidence
 
