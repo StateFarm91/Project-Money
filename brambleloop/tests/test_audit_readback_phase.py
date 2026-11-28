@@ -145,7 +145,9 @@ def test_open_global_unproven_build_incident_fails_publishing_halt_clear():
     halt = ev["publishing_halt"]
     assert ev["server_judgement"]["publishing_halt_clear"] is False, halt
     assert halt["global_halting_open"] == 1, halt
-    assert halt["global_halting_by_family"] == {"release.unproven_build": 1}, halt
+    # ENG-FIRST-LISTING-2: reported by its fixed public code; the raw signature is an open
+    # incident's text, which the unauthenticated scrub redacts ("[owner-only: see /cc/]").
+    assert halt["global_halting_by_family"] == {"boot_guard_unproven_build": 1}, halt
     # Every existing key is kept.
     for k in ("systemic_halt_open", "per_product_halting_by_family", "halted_certifications",
               "truth_sweep_systemic"):

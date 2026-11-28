@@ -135,3 +135,56 @@ All are batched here; each one only when the row before it is true.
   owner card / grant / SHADOW refusal / kill-switch / door on the READY release.
 * `tests/test_first_listing_doors.py`, `tests/test_etsy_publish_e2e.py`: the grant → door →
   store.publish → draft → activation path on a fake Etsy (unchanged, re-run).
+
+## 5. Live blockers on production 19i35 (91a14f6cc), readback 2026-11-28T17:58Z / 18:35Z
+
+Branch `eng/first-listing-2` from `claude/w6-release-19i35`. Read from `/api/readback/evidence`
+and `/api/readback/galleries`; production rows were not otherwise read.
+
+1. **search FAIL (hexagon-coaster-set@1.2.1, housewarming-key-basket@0.1.0).** The only
+   failing check is `hero` (`release_gates.search_gate`): frame 1 of the listing set must
+   `may_export`. The listing-set certificate is invalid (3 frames, 0 may export) because no
+   generated gallery is certified yet. This is not a separate defect. It clears with the
+   gallery. Galleries readback: the hexagon runs are `blocked`, reason
+   `owner_card:identity:exhausted` (Laura identity UNKNOWN on 7 frames). The key-basket runs
+   are still generating (CA$1.98 + CA$1.42 spent). That is the image lane.
+2. **certification FAIL is not the chain-10 rebuild.** The certificate is granted and bound to
+   the release. The publication section fails on the withholding record kind
+   `competitive_standard`: `gallery_images` is a binding bar of 7 and we have 0 for these
+   releases. The bar is reconciled on every `release_gates.for_publish`, including the
+   six-hourly `listing.package`. So it clears by itself within six hours of a 7-frame certified
+   gallery, and no rebuild clears it. The 13 rebuild-incomplete / stale-artefact products are a
+   separate per-product halt. The oldest open stale-artefact incident is 1665 h old, so not all
+   of them come from the 9→10 bump. That is worth a separate look.
+3. **The "[owner-only: see /cc/]" global halting incident is the boot guard.** It is the
+   `release.unproven_build` incident, P1, `halts_publication`, no product. The label was hidden
+   because the unauthenticated owner-text scrub redacts every open incident's signature, and a
+   colon-less signature is also its own family name. `runtime_refusal_reasons` already says
+   `boot_guard_unproven_build`. **Engineering resolves it, not the owner:** deploy a build whose
+   exact tree carries a committed release record (a plain full `REQUIRE_CLEAN=1` suite, then
+   `ops/deploy_guard.py record`). `release_record.record_incident` closes it at that boot.
+   Fixed here: known company-wide detectors are reported by a fixed public code
+   (`GLOBAL_HALT_CODES`). The scrub itself is unchanged.
+4. **budget_ceiling (9 releases) is the company CA$100/month ceiling, not the FLUX activation.**
+   The rule is `sale_pipeline.try_admit`: spent this month + held reservations + CA$6 ≤
+   `spend_policy.CEILING_CAD` (CA$100). Ten admitted releases (`image_sale_admission`) held
+   CA$56 between them. Their FLUX runs are `waiting_for_sale_admission` with CA$0 spent, because
+   a non-image listing gate is not PASS, mostly the stale-artefact / rebuild halts. So the
+   budget was locked by runs that cannot spend. **Fixed (code, no cap changed):** the hourly
+   sweep gives back the reservation of a release whose image runs are all parked unspent by the
+   for-sale admission. The release then waits at AWAITING_PRE_IMAGE
+   (`pre_image:listing_package`), and admission reserves again only once the package admits it.
+   A run that has spent anything keeps its reservation, and an unreadable image state frees
+   nothing. The FLUX activation's own monthly ceiling (reported as CA$40) is enforced
+   separately at each paid call (`paid_provider_gate.provider_monthly_ceiling`). At CA$6 per
+   gallery it allows at most about 6 galleries a month whatever admission does.
+   **Recommendation (owner decision, not made here):** first let the freed CA$56 re-admit the
+   waiting releases. If more than about 6 galleries a month are wanted, either raise the FLUX
+   activation's monthly ceiling or lower the per-gallery limit (`gallery_budget`). Raise
+   neither until one hexagon or key-basket gallery has certified at the current CA$6.
+
+**Owner, in order:** (a) nothing until a gallery certifies. The Laura identity block is the
+image lane's to clear. If it needs the owner, that comes through `/cc/` Laura gallery card.
+(b) After engineering deploys a release-recorded build: the phase transition, the publication
+grant, the draft and activation, as in section 3. (c) The FLUX monthly-ceiling decision above,
+only if more than about 6 galleries a month are wanted.

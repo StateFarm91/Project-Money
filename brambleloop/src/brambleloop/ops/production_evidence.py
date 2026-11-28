@@ -233,6 +233,18 @@ def dead_letters(db, *, now: datetime, hours: int = PASS_WINDOW_HOURS) -> dict:
             "by_type": by_type}
 
 
+# ENG-FIRST-LISTING-2 (production 19i35): a global halting family is named by its detector,
+# and a colon-less signature IS its family (`release.unproven_build`). The unauthenticated
+# owner-text scrub redacts every open incident's signature, so the readback said
+# "[owner-only: see /cc/]" for the boot guard's own incident and nobody could tell it was an
+# engineering condition. Known company-wide detectors are reported by a fixed public code
+# (the vocabulary `first_listing_readiness.runtime_refusal_reasons` already uses); the scrub
+# itself is unchanged.
+GLOBAL_HALT_CODES: dict[str, str] = {
+    "release.unproven_build": "boot_guard_unproven_build",
+}
+
+
 def publishing_halt(db, *, now: datetime) -> dict:
     from sqlalchemy import select
 
@@ -269,6 +281,7 @@ def publishing_halt(db, *, now: datetime) -> dict:
                 continue
             if not i.product_slug:
                 fam = kind_of(i.signature or "")
+                fam = GLOBAL_HALT_CODES.get(fam, fam)
                 global_families[fam] = global_families.get(fam, 0) + 1
             families.setdefault(kind_of(i.signature), set()).add(i.product_slug or "")
     reading_ok = isinstance(systemic_reading, dict) and "error" not in systemic_reading

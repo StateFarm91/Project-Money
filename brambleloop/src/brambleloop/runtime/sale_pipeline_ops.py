@@ -132,6 +132,8 @@ def handle_sale_pipeline_sweep(ctx: JobContext) -> dict:
     board = SPL.board(ctx.db)
     ctx.audit(SPL.SWEEP_JOB_TYPE, detail={**{k: out[k] for k in ("admission_asked", "redriven",
                                                                   "stalled")},
+                                          "reservations_returned": len(
+                                              out.get("reservations_returned") or []),
                                           "board": {k: board.get(k) for k in (
                                               "eligible", "gallery_done", "pdfs_certified",
                                               "ready", "blocked_by_reason", "stalled")}})
