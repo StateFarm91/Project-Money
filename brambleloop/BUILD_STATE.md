@@ -34,7 +34,8 @@ Production 19i35 readback 17:58Z / 18:35Z (research/FIRST-LISTING-PATH.md sectio
   incident-signature scrub. Engineering resolves it with a release-recorded deploy. Now reported
   as `boot_guard_unproven_build` (GLOBAL_HALT_CODES); the scrub is unchanged.
 - budget_ceiling x9 = company CA$100/month in sale_pipeline.try_admit, locked by CA$56 held for
-  10 releases whose FLUX runs are parked unspent by the for-sale admission. The sweep now returns
+  10 releases whose FLUX runs are parked unspent by the for-sale admission. While the budget is
+  contended (a release waits on budget_ceiling or the admission queue) the sweep now returns
   those reservations (AWAITING_PRE_IMAGE `pre_image:listing_package`) and admission re-reserves
   only once the package admits. No cap changed. tests/test_first_listing_live.py.
 

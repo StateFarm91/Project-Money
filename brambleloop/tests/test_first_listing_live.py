@@ -142,6 +142,8 @@ def test_a_parked_release_reserves_again_only_once_the_package_admits_it():
     SPL.expected_value = lambda *a, **k: 1.0
     try:
         key = _run(db, "parked", state=SPL.AWAITING_PRE_IMAGE, reservation="released")
+        w = _run(db, "other", state=SPL.AWAITING_ADMISSION)   # the budget is contended
+        SPL._update(db, w, blocker="budget_ceiling", detail="contended")
         imgs.runs["parked"] = {"state": IP.SALE_WAITING, "spent_cad": 0.0,
                                "generation_calls": 0}
         started = []

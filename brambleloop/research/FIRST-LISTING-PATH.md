@@ -171,7 +171,7 @@ and `/api/readback/galleries`; production rows were not otherwise read.
    CA$56 between them. Their FLUX runs are `waiting_for_sale_admission` with CA$0 spent, because
    a non-image listing gate is not PASS, mostly the stale-artefact / rebuild halts. So the
    budget was locked by runs that cannot spend. **Fixed (code, no cap changed):** the hourly
-   sweep gives back the reservation of a release whose image runs are all parked unspent by the
+   sweep (only while the budget is contended: some release waits on `budget_ceiling` or the admission queue) gives back the reservation of a release whose image runs are all parked unspent by the
    for-sale admission. The release then waits at AWAITING_PRE_IMAGE
    (`pre_image:listing_package`), and admission reserves again only once the package admits it.
    A run that has spent anything keeps its reservation, and an unreadable image state frees

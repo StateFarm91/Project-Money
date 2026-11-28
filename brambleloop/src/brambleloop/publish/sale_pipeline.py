@@ -784,13 +784,15 @@ def _admission(db, key, run, *, follow, start_images, store_root):
     fam, core = classify(db, slug)
     ev = expected_value(db, slug, version, core=core)
     if run["state"] in (AWAITING_PRE_IMAGE, AWAITING_ADMISSION) and \
-            run["reservation"] not in ("held", "consumed"):
+            run["reservation"] not in ("held", "consumed") and \
+            budget_contended(db, besides=key):
         parked = parked_by_sale_admission(db, slug, version, release)
         if parked is not None:
-            # ENG-FIRST-LISTING-2: the release's image run is already parked, unspent, by the
-            # for-sale admission (a non-image listing gate is not PASS). Reserving the gallery
-            # cap for it again would hold budget nothing can spend and keep admissible
-            # releases at `budget_ceiling`; it waits here until the package admits it.
+            # ENG-FIRST-LISTING-2: while others wait on the budget, a release whose image run
+            # is already parked, unspent, by the for-sale admission (a non-image listing gate
+            # is not PASS) does not reserve the gallery cap again: that would hold budget
+            # nothing can spend and keep admissible releases at `budget_ceiling`. It waits
+            # here until the package admits it.
             view = _update(db, key, state=AWAITING_PRE_IMAGE, stage="admission",
                            blocker=SALE_ADMISSION_WAIT, detail=parked["why"][:2000],
                            readiness=reading)
@@ -840,6 +842,23 @@ def parked_by_sale_admission(db, slug: str, version: str, release: str) -> dict 
     return {"why": f"image run parked by the for-sale admission: {adm.get('why')}"[:2000]}
 
 
+def budget_contended(db, *, besides: str | None = None) -> bool:
+    """Some release (other than `besides`) waits at admission on the month ceiling or the
+    admission queue. Unreadable reads contended (the stricter reading for reservations)."""
+    from sqlalchemy import select
+
+    try:
+        with db.session() as s:
+            q = select(SalePipelineRun.id).where(
+                SalePipelineRun.state == AWAITING_ADMISSION,
+                SalePipelineRun.blocker.in_(("budget_ceiling", "admission_queue")))
+            if besides:
+                q = q.where(SalePipelineRun.run_key != besides)
+            return s.scalar(q.limit(1)) is not None
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _return_idle_reservations(db, rows: list[dict]) -> list[dict]:
     """ENG-FIRST-LISTING-2 (production 19i35: CA$56 reserved, 9 releases at budget_ceiling):
     give back the admission reservation of a release whose image runs are parked, unspent,
@@ -851,13 +870,7 @@ def _return_idle_reservations(db, rows: list[dict]) -> list[dict]:
     Only while the budget is contended -- some release is waiting at admission on the month
     ceiling or the admission queue. Uncontended, a parked run keeps its reservation, so the
     package admitting it later resumes the run at once instead of an hour later."""
-    from sqlalchemy import select
-
-    with db.session() as s:
-        contended = s.scalar(select(SalePipelineRun.id).where(
-            SalePipelineRun.state == AWAITING_ADMISSION,
-            SalePipelineRun.blocker.in_(("budget_ceiling", "admission_queue"))).limit(1))
-    if contended is None:
+    if not budget_contended(db):
         return []
     out = []
     for run in rows:
