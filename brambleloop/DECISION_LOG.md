@@ -5184,3 +5184,11 @@ Batch 19i37 (integration 1645da15c) is deployed. It contains:
 - P0-PIPELINE-2 (stopped gaps re-judged under today's promotion verdict).
 
 Authority: the owner's directive of 2026-11-28 ("Hurry"). The targeted suites pass. SHADOW remains until a recorded full-suite run on the deployed tree exists.
+
+## D-OWNER-DEPLOY-19i38 — 2026-11-28
+
+Batch 19i38 (integration 9a657f9a6) is deployed. It adds SIDEVIEW-BANDS (fidelity-checks/7): the CIR-declared base edge is no longer read as the first wall band, as seen on production candidate 69.
+
+The deploy freeze starts here. No further deploy until a full-suite release record on this tree exists, unless a production blocker requires one.
+
+Authority: the owner's directive of 2026-11-28. The targeted suites pass (232, plus 15).
