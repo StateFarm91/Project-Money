@@ -136,7 +136,7 @@ OWNER_METHOD = "owner_two_step/1"
 PRODUCT_FRAME_LABEL = "accepted_product_frame"
 # ENG-MANUAL-METHOD (`creative.manual_method.MANUAL_METHOD`, kept equal by a test): part of the
 # generation-method version, and the labels of the prior candidates it hands the generator.
-MANUAL_METHOD_VERSION = "manual_method/1"
+MANUAL_METHOD_VERSION = "manual_method/2"
 CORRECTION_LABEL = "correction_base"
 PRODUCT_SIDE_LABEL = "accepted_product_side"
 CAMPAIGN_LABEL = "campaign_reference"

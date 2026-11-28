@@ -81,6 +81,12 @@ TEXTURE_MIN_SD = 4.0        # L* standard deviation over that window that reads 
 # EXTREME_TOL of the width from its robust extreme. The steep-run reading alone trimmed the
 # owner master's corners to 53 and 232 of ~385 rows (stitch notches broke the slope window).
 EXTREME_TOL = 0.025
+# TOPVIEW-FIX (19i35 production, candidate 70): the outline's second-moment axis ratio. Any
+# regular polygon and a circle seen straight down read ~1.0 (their second moments are
+# isotropic); a round rim seen at a three-quarter angle reads cos(tilt). Below this the "top"
+# view is not a top view and its corners are not countable: WRONG_CAMERA_VIEW, which the repair
+# targets, never a corner count. 0.90 ~ 26 degrees off perpendicular.
+TOP_VIEW_MIN_AXIS = 0.90
 OPENING_MIN = 0.15          # centre taller than the sides by more than this: an opening shows
                             # (eye-level perspective makes the near face up to ~10 % taller)
 
@@ -281,15 +287,37 @@ def _extreme_run(xs: np.ndarray, width: int, side: str) -> tuple[int, int]:
     return out
 
 
+def outline_axes(mask: np.ndarray) -> dict:
+    """The outline's second-moment ellipse: minor/major axis ratio and the major axis angle."""
+    ys, xs = np.nonzero(mask)
+    cov = np.cov(np.vstack([xs.astype(float), ys.astype(float)]))
+    ev, vec = np.linalg.eigh(cov)
+    ratio = float(math.sqrt(max(ev[0], 0.0) / max(ev[1], 1e-9)))
+    return {"axis_ratio": round(ratio, 3), "eigvals": ev, "eigvecs": vec,
+            "centre": (float(ys.mean()), float(xs.mean()))}
+
+
 def corner_count(mask: np.ndarray) -> tuple[int, dict]:
-    """Corners of a top-down outline: prominent maxima of the boundary radius by angle."""
+    """Corners of a top-down outline: prominent maxima of the boundary radius by angle.
+
+    TOPVIEW-FIX: the outline is first rectified by its second-moment ellipse (the minor axis
+    stretched to the major), so a round rim seen a few degrees off perpendicular reads as a
+    circle (0 corners) rather than two radius maxima at the ends of its ellipse. A regular
+    polygon's second moments are isotropic, so its corners are unchanged by it."""
     from scipy import ndimage
 
     edge = mask & ~ndimage.binary_erosion(mask)
     ys, xs = np.nonzero(edge)
-    cy, cx = np.nonzero(mask)[0].mean(), np.nonzero(mask)[1].mean()
-    ang = (np.degrees(np.arctan2(ys - cy, xs - cx)) + 360.0) % 360.0
-    rad = np.hypot(ys - cy, xs - cx)
+    ax = outline_axes(mask)
+    cy, cx = ax["centre"]
+    ev, vec = ax["eigvals"], ax["eigvecs"]
+    stretch = math.sqrt(max(ev[1], 1e-9) / max(ev[0], 1e-9))
+    d = np.vstack([xs - cx, ys - cy])                # (2, n) in x, y
+    u = vec.T @ d                                    # coordinates along (minor, major)
+    u[0] *= stretch                                  # minor axis to the major's length
+    rx, ry = vec @ u
+    ang = (np.degrees(np.arctan2(ry, rx)) + 360.0) % 360.0
+    rad = np.hypot(ry, rx)
     prof = np.full(360, np.nan)
     for b, r in zip(ang.astype(int) % 360, rad):
         if not prof[b] >= r:
@@ -313,7 +341,8 @@ def corner_count(mask: np.ndarray) -> tuple[int, dict]:
     if len(peaks) > 1 and (peaks[0] + 360 - peaks[-1]) <= PEAK_WINDOW_DEG:
         peaks.pop()
     return len(peaks), {"peaks_deg": peaks, "mean_radius_px": round(mean, 1),
-                        "points_to_flats": round(float(prof.max() / max(prof.min(), 1e-9)), 3)}
+                        "points_to_flats": round(float(prof.max() / max(prof.min(), 1e-9)), 3),
+                        "axis_ratio": ax["axis_ratio"]}
 
 
 def _palette_arrays(palette: dict[str, str]):
@@ -554,6 +583,16 @@ def verify_top(data: bytes, model: VesselModel) -> dict:
         # Review V2 F2: a side count the twin cannot state is a verification gap.
         return F._check(name, F.UNKNOWN, "the twin states no side count for this vessel",
                         code="UNVERIFIABLE_COUNT")
+    axes = outline_axes(mask)["axis_ratio"]
+    if axes < TOP_VIEW_MIN_AXIS:
+        # TOPVIEW-FIX: the camera is the defect, named so the repair can target it. The
+        # corners of a foreshortened outline are not countable, so no count is claimed.
+        return F._check(name, F.FAIL,
+                        f"the top view is not taken from directly overhead: the outline's "
+                        f"axis ratio is {axes:.2f} (straight down reads >= "
+                        f"{TOP_VIEW_MIN_AXIS:.2f}); the camera must be perpendicular to the "
+                        f"opening, so corners were not counted",
+                        code="WRONG_CAMERA_VIEW", axis_ratio=axes, expected=model.sides)
     n, measured = corner_count(mask)
     if measured["mean_radius_px"] < MIN_TOP_RADIUS_PX:
         # Review V2 F3: a tiny outline's corners are not countable.

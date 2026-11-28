@@ -198,7 +198,9 @@ def test_the_generator_refuses_a_product_frame_that_is_not_the_accepted_one():
     ev = life["identity_evidence"]
     # ENG-MANUAL-METHOD (manual_method/1) carries step 2 forward: the same four inputs, in
     # the same order (canonical three, then the accepted product frame as the master).
-    assert ev["method"] == "manual_method/1"
+    from brambleloop.creative import manual_method as MM
+
+    assert ev["method"] == MM.MANUAL_METHOD
     assert [r["role"] for r in ev["references"]] == ["laura_face", "laura_torso",
                                                      "laura_body", "product_master"]
     assert ev["input_sha256s"] == [r["sha256"] for r in FG3._laura_refs()] + [sha]

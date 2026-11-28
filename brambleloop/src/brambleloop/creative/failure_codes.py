@@ -50,6 +50,7 @@ OFF_PALETTE_COLOUR = "OFF_PALETTE_COLOUR"
 WRONG_COLOUR_LAYOUT = "WRONG_COLOUR_LAYOUT"
 WRONG_REPEAT_COUNT = "WRONG_REPEAT_COUNT"
 WRONG_PIECE_COUNT = "WRONG_PIECE_COUNT"
+WRONG_CAMERA_VIEW = "WRONG_CAMERA_VIEW"
 WRONG_SIDE_COUNT = "WRONG_SIDE_COUNT"
 OWNER_RECORD_CODES: frozenset[str] = frozenset({INVENTED_END_BAND_TREATMENT, INVENTED_EDGING,
                                                 WRONG_CRAFT_TEXTURE, UNVERIFIABLE_COUNT})
@@ -85,6 +86,14 @@ MEASURED_CODES: dict[str, dict] = {
                    "polygon (an octagon or a circle for a hexagon)",
         "countered_by": "the repair names the counted and the certified side count "
                         "(visual.piece_sides check `fix`; repair_routes)"},
+    # TOPVIEW-FIX (19i35 production, candidate 70): a vessel's "top" anchor came back as a
+    # steep three-quarter view; the corner count then read the rim's ellipse as 2 corners.
+    WRONG_CAMERA_VIEW: {
+        "category": PRODUCT_FIDELITY,
+        "meaning": "a gate-judged view is not taken from the camera position its check reads "
+                   "(a vessel's top view not straight down: the outline is foreshortened)",
+        "countered_by": "a targeted edit naming the camera (manual_method.defects_for; "
+                        "repair_routes)"},
 }
 PRODUCT_TRUTH_CODES.update(MEASURED_CODES)
 

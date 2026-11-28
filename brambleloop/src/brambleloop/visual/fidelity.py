@@ -1347,7 +1347,11 @@ REJUDGED_CHECKS = ("craft_texture", ":wall_bands", ":palette", ":rim")
 # anchor and every derivative frame. Production 2026-11-26: hexagon-coaster-set@1.2.1's
 # derivative frames 62-66 show octagons and parked UNKNOWN; re-judged once under /4 they FAIL
 # by name (WRONG_SIDE_COUNT) and route to a targeted repair.
-FIDELITY_CHECK_VERSION = "fidelity-checks/4"
+# TOPVIEW-FIX: "/5". A vessel's top view is first checked for its camera (outline axis ratio;
+# WRONG_CAMERA_VIEW when foreshortened) and its corners are counted on the rectified outline.
+# Production 2026-11-28 candidate 70 (housewarming-key-basket, a round vessel shot at a steep
+# three-quarter angle) read "2 corners"; re-judged under /5 it FAILs on the camera by name.
+FIDELITY_CHECK_VERSION = "fidelity-checks/5"
 # LIFESTYLE-REGION-ROUTE (19i31): which judge locates a lifestyle frame's product region.
 # "lifestyle-region/1" asked the identity adapters' `image_vision`-only judge, which production
 # (openai-vision activated, Anthropic vision not) never answers: every generated non-anchor

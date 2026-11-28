@@ -79,6 +79,11 @@ ROUTES: dict[str, dict] = {
         "negatives": ["every piece exactly the polygon the layout reference draws, with the "
                       "same number of straight sides and corners",
                       "no extra or missing sides or corners; not rounded into a circle"]},
+    # TOPVIEW-FIX: the camera, not the product, was wrong; the repair names the view.
+    FC.WRONG_CAMERA_VIEW: {
+        "kind": PROMPT_NEGATIVE,
+        "negatives": ["a camera that is not directly overhead and perpendicular to the "
+                      "opening (no three-quarter or oblique view, no outside wall visible)"]},
     FC.UNVERIFIABLE_COUNT: {
         "kind": VERIFY_UNFOLDED,
         "why": ("a count hidden by folds cannot be verified on a lifestyle image; it stays "
