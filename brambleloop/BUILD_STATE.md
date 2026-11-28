@@ -23,6 +23,29 @@ deployed); 6 are not; 2 name no resolvable branch.
 
 ---
 
+## P0-PIPELINE-2 — 2026-11-28 (branch eng/p0-pipeline-2 from 91a14f6cc, NOT merged, NOT deployed)
+
+Production 91a14f6cc (19i35; evidence 17:58Z and 18:35Z; production rows NOT read): adf600eb3
+has been live since 19i34 (14:04Z) and the boot comparison ran, yet garments 4 / hats 3 READY
+still read `absent / gap_not_pursuing`; last_admit 18:13Z ready 7, admitted 0; concepts
+created/admitted and cir.draft 0 on 11-26..28; certified_24h 0. Gate refusals now carry codes:
+gate_refused 52 by check premise_thumbnail 46, jury 36, motif_grammar 4, silhouette 1;
+radar `selection_unpromotable` (78 pool, 18 drafted, 0 promotable).
+- CAUSE: adf600eb3 re-judged a stop only from its attempts' stored radar.score outputs, and
+  skipped it unless every job row survived. Production's stops predate today's rules: their
+  outputs record "score below threshold" under the old bar (no gate, so not #88-shaped), their
+  jobs may be pruned, and a stop made before the decision memory has no `last` decision.
+  Any of these left the stop closed (the readback could not say which: no gap view existed).
+- FIX: each stopping attempt is re-judged by asking today's `promotion_verdict` (the rule
+  radar.scan/radar.score use; read-only, CA$0) about the concepts it measured (attempt record,
+  else its jobs; with no attempt on record, what `review` routes today). It stands only if a
+  concept is still a measured failure (or the verdict is unreadable). A pre-memory stop is
+  recognised by `review`'s own reason text. Every pass writes `watchlist.stop_rejudged`;
+  `factory_visibility.supply.stopped_arenas` shows per stopped gap its pod, verdict
+  (reopened / genuine_failures / not_this_rules_stop) and slug-verdict counts. No gate changed.
+- Fixture (tests/test_p0_mismeasured_stop.py): the production-shaped stops reopen, and with
+  cadence jobs only garments and hats concepts reach cir.draft through supply.admit.
+
 ## ENG-COASTER-SIDES — 2026-11-28 (branch eng/coaster-sides from e0603dc3b, NOT merged, NOT deployed)
 
 Production 2026-11-26 (as reported in the lane brief; production rows and pixels NOT read here):

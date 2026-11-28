@@ -174,6 +174,9 @@ KNOWN_READ_ACTIONS: dict[str, tuple[str, str]] = {
     # ENG-SUPPLY-FEED: factory_visibility.supply reads the newest admit_ready result.
     "concept_pool.admit_result": ("latest", "ops.production_evidence.supply_visibility "
                                   "reads the newest admit_ready result"),
+    # ENG-P0-PIPELINE-2: factory_visibility.supply.stopped_arenas reads the newest re-judge.
+    "watchlist.stop_rejudged": ("latest", "ops.production_evidence.supply_visibility reads "
+                                "the newest watchlist stop re-judgement"),
     # ENG-MOTIF-BACKLOG: the recovery report reads only the newest sweep row, to know that the
     # backlog was measured at all (never-swept is UNKNOWN, never 0); counts come from the
     # motif_recovery table, not from audit rows.

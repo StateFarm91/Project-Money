@@ -3026,6 +3026,38 @@ def after_admission(db, *, now: datetime) -> dict:
             "drafts_enqueued": drafts}
 
 
+def _stopped_arenas(db) -> dict | None:
+    """ENG-P0-PIPELINE-2: the newest `watchlist.stop_rejudged` pass -- per `not_pursuing`
+    watchlist gap its pod, the verdict (`watchlist.STOP_VERDICTS`) and how the concepts of
+    its stopping attempts read today (`watchlist.SLUG_VERDICTS` counts). Fixed vocabulary
+    and counts only; None when no pass has been recorded (UNKNOWN, never 0)."""
+    from sqlalchemy import select
+
+    from ..core.models import AuditLog
+    from ..intel import watchlist as W
+    from ..intel.pods import POD_KEYS
+
+    with db.session() as s:
+        row = s.execute(select(AuditLog.at, AuditLog.detail).where(
+            AuditLog.action == W.STOP_REJUDGED_ACTION).order_by(AuditLog.id.desc())
+            .limit(1)).first()
+    if row is None:
+        return None
+    gaps = []
+    for g in (row[1] or {}).get("gaps") or []:
+        if not isinstance(g, dict):
+            continue
+        sv = g.get("slug_verdicts") or {}
+        gaps.append({
+            "pod": g.get("pod") if g.get("pod") in POD_KEYS else "unrecognised",
+            "verdict": g.get("verdict") if g.get("verdict") in W.STOP_VERDICTS
+            else "unrecognised",
+            "basis": g.get("basis") if g.get("basis") in ("attempts", "routed_today") else None,
+            "attempts": _int(g.get("attempts")), "standing": _int(g.get("standing")),
+            "slug_verdicts": {k: _int(v) for k, v in sv.items() if k in W.SLUG_VERDICTS}})
+    return {"at": _iso(row[0]), "gaps": gaps}
+
+
 def _pool_admission(db, CP) -> dict:
     """ENG-SUPPLY-FEED: why READY concepts are or are not admitted, fixed vocabulary only.
 
@@ -3067,11 +3099,12 @@ def _pool_admission(db, CP) -> dict:
     research_counts = {k: sum(v["ready"] for v in by_pod.values() if v["research"] == k)
                        for k in CP.RESEARCH_STATUSES + ("unknown",)}
     if last is None:
-        return {"allowance": None, "ready_by_pod": by_pod,
+        return {"stopped_arenas": _stopped_arenas(db), "allowance": None, "ready_by_pod": by_pod,
                 "ready_by_research": research_counts, "last_admit": None}
     al = last.get("allowance") or {}
     binding = al.get("why")
     return {
+        "stopped_arenas": _stopped_arenas(db),
         "allowance": {"units": int(al.get("units") or 0),
                       "unit_cad": (float(al["unit_cad"]) if isinstance(
                           al.get("unit_cad"), (int, float)) else None),
