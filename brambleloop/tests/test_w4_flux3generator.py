@@ -167,7 +167,9 @@ def test_the_shared_failure_codes_resolve_where_ownerimg_looks():
                                            "WRONG_COLOUR_LAYOUT", "WRONG_REPEAT_COUNT",
                                            "WRONG_PIECE_COUNT",
                                            # ENG-COASTER-SIDES
-                                           "WRONG_SIDE_COUNT"}
+                                           "WRONG_SIDE_COUNT",
+                                           # TOPVIEW-FIX
+                                           "WRONG_CAMERA_VIEW"}
 
 
 def test_sizes_below_the_listing_floor_are_refused_never_upscaled():
