@@ -23,6 +23,60 @@ deployed); 6 are not; 2 name no resolvable branch.
 
 ---
 
+## OWN-LEARN — 2026-11-28 (branch eng/own-learning from 91a14f6, NOT merged, NOT deployed)
+
+P0 "real learning" read, in production (as reported in the lane brief; production rows NOT read
+here): benchmark lessons applied (MM-L1 4, MM-L3 2, HC-L2 2, MM-L7 38), lessons from our OWN
+outcomes 0 (image 0, pattern 0), commerce unmeasured (0 orders). Production does hold real
+own-outcome rows: 68 judged image candidates (22 rejected: WRONG_COLOUR_LAYOUT 21,
+WRONG_REPEAT_COUNT 14, OFF_PALETTE_COLOUR 8, ...), repair attempts, 33 certified pattern
+releases. The older loops (`image_lessons`, `pattern_lessons`) need 20-40 frames per arm and
+correctly find nothing at that size.
+- New `learning/own_outcomes.py` (`own-outcomes/1`). Three learners, real rows only, 30-day
+  window:
+  - `learn_image`: per (family, frame role, fidelity code), judged frames (PASS/FAIL; UNKNOWN
+    counted apart) vs frames FAILed with the code (`checks.product_truth.fidelity`, the same
+    place the readback counts rejections);
+  - `learn_repair`: anchor repairs (attempt n FAIL with code C, attempt n+1 same run/role) by
+    strategy (targeted edit = a `prior_candidate` correction reference; else regeneration),
+    and whether the code cleared;
+  - `learn_pattern`: per (construction family, stage, defect code), designs observed
+    (`learning_pattern_observations`, revisions excluded).
+- Minimum evidence: n >= 5 judged, k >= 3 with the code, k/n >= 0.25 (repair: >= 4 edits
+  clearing <= 25 % and not better than regeneration). Below it the scope is reported
+  "insufficient_evidence" and nothing is written. Each lesson's evidence is fixed at creation:
+  candidate/job ids (<= 50), k, n, unknown count, failing check names, method versions, window.
+- Levers (none is a gate, cap or threshold):
+  - image lesson -> prompt emphasis: the code's `repair_routes.ROUTES` negatives added from
+    attempt 1 for that family+role (`creative.flux3_generator._own_lessons`, after the
+    release's and any repair's negatives; `BUILDER_VERSION` and the method version unchanged);
+  - repair lesson -> repair strategy: the correction references are dropped and the anchor is
+    regenerated with the same routed negatives (`image_production._own_repair_strategy`);
+  - pattern lesson -> repair strategy: a compile code a `cir.revise` rule answers is repaired at
+    draft time (`pipeline._own_pre_compile`), kept only if it compiles. A code no rule answers
+    is stored `lever: None` and never counted applied.
+- Applications are `learning_lesson_effects` rows of kind `own_applied` (the benchmark
+  readback's `applied` counts are untouched). `measure` reads exactly the subjects a lesson was
+  applied to (patterns: designs of the family first seen after the lesson). At >= 5 outcomes:
+  "helped" if the targeted failure rate fell >= 0.15 (repair: clear rate rose >= 0.15), else
+  RETIRED (inactive, measurement recorded; a retired key is never re-derived).
+- Schedule: new job `learning.own_outcomes` (analyst, six-hourly, CA$0, DB only) in
+  `runtime/worker.CADENCES`; registered in charters, agent registry, authority classes, free
+  job types, upstream inputs, departments map and WORK_KEYS.
+- Readback: `learning.own_outcomes` in `progress.readback` / `/api/readback/evidence`
+  learning block, counts only: image (failures + repairs), pattern: lessons, active,
+  with_lever, applied, applications, measured, helped, retired; commerce UNMEASURED with
+  real_orders from `commerce_lessons.readings` (nothing simulated).
+- NOT done: concept-gate refusal/admission learning (rows exist; no learner yet). Whether
+  production's rows clear the thresholds is UNVERIFIED until the job runs there.
+- `autonomy/autonomy_map.json` regenerated (cadences 154, handlers 187).
+- Tests: `tests/test_own_learning.py` (14). Targeted run of 36 suites (learning, readback,
+  scheduler/registry/charter wiring, generator, repair, draft, departments): 518 passing,
+  1 failing (test_motif_backlog: the committed autonomy map's counts lagged the new cadence;
+  map regenerated, then re-run: see the DECISION_LOG entry OWN-LEARN).
+
+---
+
 ## ENG-COASTER-SIDES — 2026-11-28 (branch eng/coaster-sides from e0603dc3b, NOT merged, NOT deployed)
 
 Production 2026-11-26 (as reported in the lane brief; production rows and pixels NOT read here):

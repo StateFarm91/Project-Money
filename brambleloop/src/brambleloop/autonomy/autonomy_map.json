@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-11-22T18:09:33.312329+00:00",
+ "generated_at": "2026-11-28T18:59:24.980711+00:00",
  "generated_by": "brambleloop.autonomy.map",
  "live_roots": [
   "runtime.worker.CADENCES",
@@ -10,8 +10,8 @@
  ],
  "counts": {
   "departments": 11,
-  "cadences": 153,
-  "handlers": 186,
+  "cadences": 154,
+  "handlers": 187,
   "agents": 35,
   "follow_on_edges": 126
  },
@@ -2303,6 +2303,12 @@
       "period_seconds": 86400
      },
      {
+      "name": "own_outcome_learning",
+      "agent": "analyst",
+      "job_type": "learning.own_outcomes",
+      "period_seconds": 21600
+     },
+     {
       "name": "knowledge_gaps",
       "agent": "analyst",
       "job_type": "learning.knowledge_gaps",
@@ -2477,7 +2483,8 @@
      "improve.weekly",
      "learn.scan",
      "learning.knowledge_gaps",
-     "learning.loops"
+     "learning.loops",
+     "learning.own_outcomes"
     ],
     "permitted_without_handler": []
    },
