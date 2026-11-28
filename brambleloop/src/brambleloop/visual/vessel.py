@@ -645,12 +645,14 @@ def verify_side(data: bytes, model: VesselModel) -> list[dict]:
     if seen == expected:
         shares = [r[1] / height for r in runs]
         want = list(model.wall_shares)
-        # SIDEVIEW-BANDS: when the inside seen through the opening, right above the cut, is
-        # the top band's own colour, the cut is not a colour edge and the top band's height
-        # is not measured (its presence and colour are). The other bands are then compared
-        # with each other: shares over the bands below it, against the CIR's over the same.
-        top_open = bool(view["opening"] and interior and interior[0] == seen[-1]
-                        and len(runs) > 1)
+        # SIDEVIEW-BANDS: on a texture-separated photograph the near-wall cut comes from a
+        # coarse outline. When the inside seen through the opening, right above the cut, is
+        # the top band's own colour, the cut is not a colour edge either, so the top band's
+        # height is not measured (its presence and colour are). The other bands are then
+        # compared with each other: shares over the bands below it, against the CIR's over
+        # the same. A colour-separated render keeps the whole-wall comparison.
+        top_open = bool(textured and view["opening"] and interior
+                        and interior[0] == seen[-1] and len(runs) > 1)
         if top_open:
             below = sum(r[1] for r in runs[:-1])
             wsum = sum(want[:-1])
