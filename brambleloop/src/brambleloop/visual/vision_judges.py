@@ -201,6 +201,12 @@ def person_readings(judges: list, data: bytes, refs: dict) -> list[dict]:
     readings, seen = [], set()
     ref_list = [refs.get(f) or b"" for f in REF_ORDER]
     for i, j in enumerate([j for j in judges if j is not None][:2]):
+        # 19i36 integration (VISION-GATE-ROUTE x VISION-UNKNOWNS): with Anthropic vision closed
+        # the routed first judge answers through openai-vision, the second judge's own vendor.
+        # Its reading would be dropped below as the same vendor, so it is not asked (and not
+        # paid for) at all.
+        if i > 0 and _independence_key(judge_id(j)) in seen:
+            continue
         order = "refs_first" if i == 0 else "photo_first"
         imgs = ref_list + [data] if order == "refs_first" else [data] + ref_list
         got = ask(j, "identity_morphology", person_prompt(order), imgs, max_tokens=400)

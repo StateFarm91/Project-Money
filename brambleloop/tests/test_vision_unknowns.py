@@ -141,7 +141,9 @@ def test_1_laura_before_the_fix_both_identity_judges_refused_on_the_anthropic_ga
     R._production_vision(db)
     t = _Completion(_fenced(_person("same")))
     with R._Patched(t):
-        old = CG.RealJudges(db, embedder=None)
+        # the 19i30 adapters: the first judge gated on Anthropic `image_vision` alone (before
+        # VISION-GATE-ROUTE routed it), and the second judge on the inherited Anthropic gate
+        old = CG.RealJudges(db, embedder=None, vision=F.GatewayVisionJudge(db))
         second = old.second_vision
         # the 19i30 behaviour: the inherited Anthropic gate
         second.gate_open = lambda: F.GatewayVisionJudge.gate_open(second)
@@ -161,16 +163,20 @@ def test_2_laura_the_second_judge_reads_her_against_the_canonical_references():
     t = _Completion(_fenced(_person("same")))
     with R._Patched(t):
         got = CG.RealJudges(db, embedder=None).identity(_laura_cand())
+    # ONE paid call: with Anthropic vision closed the routed first judge (VISION-GATE-ROUTE)
+    # answers through openai-vision, and the second judge -- the same vendor, so not an
+    # independent reading -- is not asked at all (19i36 integration; before it, both were
+    # sent and the second answer was discarded).
     assert t.calls == 1, t.calls
     sent = _sent_images(t.bodies[0])
     assert t.bodies[0]["model"] == VJ.SECOND_JUDGE_MODEL == "gpt-4.1-2025-04-14"
-    # the second judge's order (`person_prompt("photo_first")`): image 1 the frame, images 2-4
-    # the canonical laura-r2-a42aeac7 references, verified by sha256, unmodified
+    # the first judge's order (`person_prompt("refs_first")`): images 1-3 the canonical
+    # laura-r2-a42aeac7 references, verified by sha256, unmodified, then the frame
     assert canonical.IDENTITY_ID == "laura-r2-a42aeac7"
-    assert len(sent) == 4 and sent[0] == LAURA.read_bytes()
-    assert [hashlib.sha256(b).hexdigest() for b in sent[1:]] == [
+    assert len(sent) == 4 and sent[-1] == LAURA.read_bytes()
+    assert [hashlib.sha256(b).hexdigest() for b in sent[:-1]] == [
         canonical.CURRENT_REFERENCE_HASHES[f] for f in VJ.REF_ORDER], "canonical refs, in order"
-    assert "Image 1 is a photograph" in t.bodies[0]["messages"][-1]["content"][0]["text"]
+    assert VJ.person_prompt("refs_first") in t.bodies[0]["messages"][-1]["content"][0]["text"]
     # a real reading now: one judge answered, scored on every dimension
     assert got["judges"] == ["image_vision_openai:gpt-4.1-2025-04-14"], got["judges"]
     assert "no identity reading" not in got["why"], got["why"]
@@ -254,8 +260,11 @@ def test_5_region_before_the_route_fix_the_question_never_reached_openai():
     R._production_vision(db)
     t = _Completion(_fenced({"item_visible": "yes", "patches": SCENE_PATCHES}))
     with R._Patched(t):
-        old = CG.RealJudges(db, second_vision=None, embedder=None).adapters().product_region(
-            {"data": SCENE.read_bytes()})            # the 19i30 locate callable
+        # the 19i30 locate callable: the adapters' judge gated on Anthropic `image_vision`
+        # alone (VISION-GATE-ROUTE has since routed it)
+        old = CG.RealJudges(db, second_vision=None, embedder=None,
+                            vision=F.GatewayVisionJudge(db)).adapters().product_region(
+            {"data": SCENE.read_bytes()})
     assert t.calls == 0 and old["patches"] == [], old
     rc = _region(SCENE.read_bytes(), old)
     assert rc["status"] == "UNKNOWN" and "no product region" in rc["why"], rc
