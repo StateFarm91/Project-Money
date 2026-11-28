@@ -701,8 +701,17 @@ def test_live_stops_early_on_a_hard_flat_lay_failure():
     check("wrong_product_corrected_once_then_stopped",
           len(net1.posts) == 2 and s1["run_state"] == "blocked", (len(net1.posts),
                                                                     s1["run_status"]))
+    # TOPVIEW-FIX (manual_method/2): a release without certified PDF pages keeps the manual
+    # method, so the retry is its targeted correction naming the measured defect
+    # (`manual_method.defects_for`); before it, the diagram-led route's prompt negatives.
+    retry1 = json.dumps(net1.posts[1])
     check("wrong_product_retry_carries_measured_code_negatives",
-          "no colour that is not in the certified palette" in json.dumps(net1.posts[1]))
+          "no colour that is not in the certified palette" in retry1
+          or ("Edit image 1 only, to fix:" in retry1
+              and any(d in retry1 for d in ("a yarn colour outside the palette",
+                                            "the colour layout; it must read exactly",
+                                            "the number of pieces; there are exactly",
+                                            "the proportions; the item is"))), retry1[:600])
     # A routable failure (knitted texture) gets exactly one bounded correction, then stops.
     out2 = Path(tempfile.mkdtemp(prefix="wraptest-fix-")) / "run"
     knit = {"craft": "knitting", "ribbing_visible": "false",
@@ -713,7 +722,10 @@ def test_live_stops_early_on_a_hard_flat_lay_failure():
     check("routable_failure_retried_once_then_stopped",
           len(net2.posts) == 2 and s2["run_state"] == "blocked", (len(net2.posts), s2[
               "run_status"]))
-    check("retry_carries_the_repair_negatives", "not knitting" in json.dumps(net2.posts[1]))
+    retry2 = json.dumps(net2.posts[1])
+    check("retry_carries_the_repair_negatives", "not knitting" in retry2
+          or ("Edit image 1 only, to fix:" in retry2 and "never knitting" in retry2),
+          retry2[:600])
 
 
 # ---- FIDELITY follow-ups -----------------------------------------------------------------
@@ -721,7 +733,9 @@ def test_live_stops_early_on_a_hard_flat_lay_failure():
 MEASURED = ("WRONG_ASPECT_RATIO", "OFF_PALETTE_COLOUR", "WRONG_COLOUR_LAYOUT",
             "WRONG_REPEAT_COUNT", "WRONG_PIECE_COUNT",
             # ENG-COASTER-SIDES (19i35): visual.piece_sides
-            "WRONG_SIDE_COUNT")
+            "WRONG_SIDE_COUNT",
+            # TOPVIEW-FIX (19i37): a vessel top view's camera
+            "WRONG_CAMERA_VIEW")
 
 
 def test_measured_fidelity_codes_are_shared_routed_and_accepted():

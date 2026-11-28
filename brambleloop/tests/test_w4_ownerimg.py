@@ -617,7 +617,9 @@ def test_wrap_experiment_is_the_seeded_learning_example():
                                             "WRONG_COLOUR_LAYOUT", "WRONG_REPEAT_COUNT",
                                             "WRONG_PIECE_COUNT",
                                             # ENG-COASTER-SIDES
-                                            "WRONG_SIDE_COUNT"}, shared
+                                            "WRONG_SIDE_COUNT",
+                                            # TOPVIEW-FIX
+                                            "WRONG_CAMERA_VIEW"}, shared
     assert set(shared["wardrobe"]) == {"WARDROBE_REPETITION", "REFERENCE_CLOTHING_CARRYOVER"}
     assert set(shared["codes"]) <= set(RR.ROUTES)                  # every shared code routed
     db = make_db()
