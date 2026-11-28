@@ -2233,7 +2233,7 @@ def _run_stage(db, inputs: dict, *, follow, generator=None, judges=None) -> dict
                        and (exp is None or (_repair_for(per[r["role"]]) or {}).get(
                            "directives"))]
             _update(db, key, stage=stage, status=st, record={"evidence": per})
-            if failing and round_ < MAX_REPAIR_ROUNDS:
+            if failing and round_ < MAX_REPAIR_ROUNDS and not inputs.get("no_repair"):
                 return {"run_key": key, "next": go("repair", rnd=round_ + 1)}
             return {"run_key": key, "next": go("gallery_assembly")}
 
@@ -2672,7 +2672,8 @@ def _record_method_readback(db, key: str, chk: dict, status: str, *,
         flag_modified(r, "stages")
 
 
-def restartable(db, key: str, *, rejudge: bool = False, reverify_only: bool = False) -> dict:
+def restartable(db, key: str, *, rejudge: bool = False, reverify_only: bool = False,
+                stale_judge: bool = False) -> dict:
     """Whether a blocked run may be restarted, and from which stage.
 
     Allowed: a run blocked by a missing capability (gate closed, no generator, a check the
@@ -2702,6 +2703,21 @@ def restartable(db, key: str, *, rejudge: bool = False, reverify_only: bool = Fa
                        f"{current_method_version()} (cap {MAX_RESTARTS}; "
                        f"{counts['restarts_total']} in all)"}
     reason = str(run.get("blocked_reason") or "")
+    if stale_judge:
+        # STALE-JUDGE-REVERIFY: only the stored frames whose readings were never made (the
+        # judge was unfunded or not activated) are the point; they are verified again at
+        # `verification`, no repair is bought (`no_repair`), nothing is generated.
+        with db.session() as s_:
+            roles = stale_judge_roles(s_, key)
+        if run["stage"] in STALE_JUDGE_STAGES and roles and \
+                not reason.startswith("budget stop"):
+            return {"restartable": True, "resume_at": "verification", "reverify": True,
+                    "stale_judge": True, "no_repair": True, "blocked_at": run["stage"],
+                    "blocked_reason": reason, "epoch": run.get("restarts", 0) + 1,
+                    "stale_roles": roles}
+        return {"restartable": False, "code": "no_stale_judgement",
+                "why": "no stored frame of this run carries an unmade (unfunded or "
+                       "unactivated) vision reading at a re-verifiable stage"}
     daily = reason.startswith("budget stop") and daily_ceiling_reset(run)
     # D-OWNER-PHOTO-BUDGET: a stop on the per-gallery PLAN (its call count or money cap) is
     # final only while that plan is still exhausted. Once the plan has been raised and leaves
@@ -2785,7 +2801,7 @@ def restartable(db, key: str, *, rejudge: bool = False, reverify_only: bool = Fa
 
 def restart(db, key: str, *, follow, by: str, reason: str = "",
             record: dict | None = None, rejudge: bool = False,
-            reverify_only: bool = False) -> dict:
+            reverify_only: bool = False, stale_judge: bool = False) -> dict:
     """Restart a blocked run under a new epoch (W-VISNEXT; OWNERIMG E4).
 
     The next job carries `epoch` and its idempotency key ends `:e<epoch>`, so it never collides
@@ -2800,9 +2816,13 @@ def restart(db, key: str, *, follow, by: str, reason: str = "",
 
     if not str(by or "").strip():
         raise ValueError("a restart names who asked for it")
-    can = restartable(db, key, rejudge=rejudge, reverify_only=reverify_only)
+    can = restartable(db, key, rejudge=rejudge, reverify_only=reverify_only,
+                      stale_judge=stale_judge)
     if not can["restartable"]:
         return {"restarted": False, **can}
+    if stale_judge and not can.get("stale_judge"):
+        return {"restarted": False, "stale_judge": False,
+                "why": "not a stale-judgement re-verification"}
     if reverify_only and not can.get("reverify_only"):
         # a re-verification request never becomes a regeneration (a method redrive)
         return {"restarted": False, "reverify_only": False,
@@ -2858,6 +2878,8 @@ def restart(db, key: str, *, follow, by: str, reason: str = "",
             inputs["reverify"] = True
         if can.get("rejudge"):
             inputs["rejudge"] = True
+        if can.get("no_repair"):
+            inputs["no_repair"] = True
         job = follow(inputs, stage_key(run["slug"], run["version"], run["release"],
                                        can["resume_at"], 0, epoch, route=route), session=s)
         if job is None:
@@ -3657,6 +3679,98 @@ def _sweep_owner_card_reverify(db, key: str, stages: dict, *, follow, restarted:
          **{k: out[k] for k in ("epoch", "resume_at", "reverify", "why") if k in out}})
 
 
+# STALE-JUDGE-REVERIFY (19i37). Production readback 2026-11-28T20:40Z (19i36): frames 62-68 of
+# hexagon-coaster-set still carried readings never made -- realism/anatomy "the vision judge
+# (image_vision) is unfunded; nothing was called" (before VISION-GATE-ROUTE) and motif_fidelity
+# "the paid-provider gate refused the comparison (not_activated_by_owner)" (before the
+# Anthropic vision activation). Those are not verdicts, and no redrive re-read them: the
+# owner-card re-verify owns only an owner-card block listing UNKNOWN frames alone. A blocked run
+# at verification, gallery assembly or the owner card whose stored frames carry such a reading
+# is re-verified ONCE per `stale_judge_version()`, only while a vision route is usable and its
+# daily ceiling covers the frames. Nothing is generated (`no_repair`); MAX_RESTARTS binds.
+STALE_JUDGE_BY = "stale_judge_reverify_redrive"
+STALE_JUDGE_VERSION = "stale-judge-reverify/1"
+STALE_JUDGE_MARKERS = ("is unfunded", "not_activated_by_owner")
+STALE_JUDGE_STAGES = ("verification", "gallery_assembly", "owner_card")
+
+
+def stale_judge_version() -> str:
+    return f"{STALE_JUDGE_VERSION}|{verify_redrive_version()}"
+
+
+def stale_reading(check) -> bool:
+    """An UNKNOWN check whose recorded cause is a judge that was never called."""
+    if not isinstance(check, dict) or str(check.get("status") or "") != "UNKNOWN":
+        return False
+    why = str(check.get("why") or "")
+    return any(m in why for m in STALE_JUDGE_MARKERS)
+
+
+def stale_judge_roles(session, key: str) -> list[str]:
+    """Generated roles of run `key` with a stored frame carrying an unmade reading."""
+    from sqlalchemy import select
+
+    from .image_records import ImageCandidate as IC
+
+    anchors = {ANCHOR_ROLE, ANCHOR_SIDE_ROLE, IDENTITY_ANCHOR_ROLE}
+    out = set()
+    for role, checks in session.execute(select(IC.role, IC.checks).where(
+            IC.run_key == key, IC.sha256 != "")):
+        if role in anchors:
+            continue
+        if any(stale_reading(c) for k, c in (checks or {}).items()
+               if not str(k).startswith("_")):
+            out.add(role)
+    return sorted(out)
+
+
+def _stale_judged(stages: dict, version: str) -> bool:
+    history = (stages.get(RESTART_KEY) or {}).get("history") or []
+    return any(isinstance(h, dict) and h.get("by") == STALE_JUDGE_BY
+               and h.get("verify_version") == version for h in history)
+
+
+def _stale_judge_candidate(db, key: str, reason: str) -> bool:
+    """A blocked run no other redrive owns, at a re-verifiable stage, with unmade readings."""
+    if "#" in key or str(reason or "").startswith("budget stop"):
+        return False
+    if structural_verification_block(reason) or owner_card_unknown_block(reason):
+        return False
+    if (get_run(db, key) or {}).get("stage") not in STALE_JUDGE_STAGES:
+        return False
+    with db.session() as s:
+        return bool(stale_judge_roles(s, key))
+
+
+def _sweep_stale_judge(db, key: str, stages: dict, *, follow, restarted: list,
+                       waiting: list, refused: list) -> None:
+    version = stale_judge_version()
+    if _stale_judged(stages, version):
+        refused.append({"run_key": key, "kind": "stale_judge_reverify",
+                        "why": f"already re-verified under {version}"})
+        return
+    if not _vision_route_usable_read(db):
+        waiting.append({"run_key": key, "kind": "stale_judge_reverify",
+                        "why": "no vision route is usable; re-verifying would read UNKNOWN "
+                               "again"})
+        return
+    with db.session() as s:
+        roles = stale_judge_roles(s, key)
+    ok, why = _vision_headroom(db, max(len(roles), 1))
+    if not ok:
+        waiting.append({"run_key": key, "kind": "stale_judge_reverify", "why": why})
+        return
+    try:
+        out = restart(db, key, follow=follow, by=STALE_JUDGE_BY, stale_judge=True,
+                      reason=f"unmade vision readings on {roles} re-verified under {version}",
+                      record={"verify_version": version, "stale_roles": roles})
+    except Exception as exc:  # noqa: BLE001 - restart rolled back; stays blocked
+        out = {"restarted": False, "why": f"restart not enqueued ({type(exc).__name__})"}
+    (restarted if out.get("restarted") else refused).append(
+        {"run_key": key, "kind": "stale_judge_reverify",
+         **{k: out[k] for k in ("epoch", "resume_at", "reverify", "why") if k in out}})
+
+
 # A budget stop whose only cause is the provider's DAILY ceiling is a window, not a verdict:
 # nothing was billed (the gate refused before sending) and the ceiling resets at the next UTC
 # day. Every other budget stop (the per-gallery cap, a monthly ceiling, a reservation) stays
@@ -3880,6 +3994,10 @@ def redrive_capability_blocked(db, *, follow) -> dict:
         if gate is None and _owner_card_reverify_candidate(db, key, reason):
             _sweep_owner_card_reverify(db, key, stages, follow=follow, restarted=restarted,
                                        waiting=waiting, refused=refused)
+            continue
+        if gate is None and _stale_judge_candidate(db, key, reason):
+            _sweep_stale_judge(db, key, stages, follow=follow, restarted=restarted,
+                               waiting=waiting, refused=refused)
             continue
         if gate is None and _method_redrive_candidate(db, key, reason, stages):
             _sweep_method_redrive(db, key, follow=follow, method=method,
@@ -4121,7 +4239,7 @@ def _midnight_after(day) -> datetime:
 REDRIVE_KINDS = ("stale_references", "provider_transient", "daily_ceiling_reset",
                  "fidelity_unknown", "fidelity_rejudge", "method_redrive", "capability_gate",
                  "verification_reverify", "spend_plan_raised", "owner_card_reverify",
-                 "none")
+                 "stale_judge_reverify", "none")
 REDRIVE_REFUSALS = ("max_restarts", "experiment_one_shot", "already_redriven",
                     "refusal_held", "already_judged_now", "hourly_backoff",
                     "waiting_daily_reset", "seen_by_sweep", "no_frame_to_reread",
@@ -4168,6 +4286,10 @@ def _redrive_verdict(session, r, since, now: datetime, memo: dict) -> dict:
     key, reason, stages = r.run_key, r.blocked_reason or "", dict(r.stages or {})
     today = now.date()
     kind = _redrive_kind(reason, r.stage)
+    if kind in ("none", "method_redrive") and r.stage in STALE_JUDGE_STAGES \
+            and "#" not in key and not reason.startswith("budget stop") \
+            and stale_judge_roles(session, key):
+        kind = "stale_judge_reverify"
     rec = stages.get(RESTART_KEY) or {}
     if "current" not in memo:
         memo["current"] = current_method_version()
@@ -4244,6 +4366,11 @@ def _redrive_verdict(session, r, since, now: datetime, memo: dict) -> dict:
         had, still = _structural_roles_in(session, key)
         if still or not had:
             return no("structural_reference")
+        return yes(kind, now.isoformat())
+    if kind == "stale_judge_reverify":
+        # STALE-JUDGE-REVERIFY: once per version (the sweep then reads the route and headroom)
+        if _stale_judged(stages, stale_judge_version()):
+            return no("already_redriven")
         return yes(kind, now.isoformat())
     if kind == "owner_card_reverify":
         # OWNER-CARD-REVERIFY: once per vision key. Rows only: a re-verify under the current

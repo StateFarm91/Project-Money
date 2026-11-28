@@ -245,6 +245,112 @@ SCOPE_PRODUCTION, SCOPE_FIXTURE = "production", "fixture_only"
 # adding one is an owner decision with calibration evidence, recorded here in code.
 PRODUCTION_QUALIFICATIONS: tuple[dict, ...] = ()
 
+# ---- D-OWNER-LAURA-REVIEW (prepared, OFF): an owner's step-up review in place of the floor ----
+#
+# Prepared so it is ready the moment the owner rules; it changes nothing until then. When the
+# ruling id below is on `OWNER_RULINGS` (a reviewed code change made only on the owner's
+# ruling), a Laura frame whose identity is HOLD ONLY because the biometric floor is not
+# production-qualified -- a valid trial whose current canonical reference bytes are proven
+# sent, no drift, no unread locked dimension, and two independent vendors both reading Laura --
+# reads identity PASS when, and only when, the owner confirmed those exact bytes as the same
+# person in a step-up review (`resolve(..., decision="confirmed_same_person", step_up=True)`).
+# Nothing here lowers a threshold, fakes a biometric match or touches the canonical references.
+LAURA_REVIEW_RULING = "D-OWNER-LAURA-REVIEW"
+# Owner rulings this module recognises: id -> {"decided_at": datetime, "owner_words": str}.
+# EMPTY: the owner has not ruled. Adding an entry is the owner's decision, never a default.
+OWNER_RULINGS: dict[str, dict] = {}
+REVIEW_BASIS = "owner_step_up_review"
+BIOMETRIC_HOLD_PREFIX = "the biometric method is not production-qualified"
+
+
+def laura_review_ruled(now: datetime | None = None) -> bool:
+    """Whether D-OWNER-LAURA-REVIEW is in force (fail closed)."""
+    try:
+        r = OWNER_RULINGS.get(LAURA_REVIEW_RULING)
+        if not r:
+            return False
+        at = r["decided_at"]
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        return (now or _now()) >= at
+    except Exception:  # noqa: BLE001 - an unreadable table rules nothing
+        return False
+
+
+def review_eligible(check: dict | None) -> tuple[bool, str]:
+    """Whether a stored identity reading is HOLD only for the unqualified biometric floor."""
+    c = dict(check or {})
+    if c.get("fixture_only"):
+        return False, "a fixture reading is never reviewed into a pass"
+    if c.get("status") != "UNKNOWN" or c.get("verdict") != "HOLD":
+        return False, f"identity is {c.get('status')}/{c.get('verdict')}, not a HOLD"
+    if c.get("band") != BAND_REVIEW or c.get("validity") != VALID:
+        return False, f"band {c.get('band')}, trial {c.get('validity')}: not a valid trial"
+    if not c.get("conditioning_proven"):
+        return False, "the canonical reference bytes are not proven sent"
+    if c.get("failed"):
+        return False, f"locked dimensions not read as a match: {c.get('failed')}"
+    agree = c.get("judge_agreement") or {}
+    if agree.get("state") != "agree" or agree.get("reading") != "laura":
+        return False, "the independent judges do not both read Laura"
+    from .vision_judges import _independence_key
+
+    vendors = {_independence_key(j) for j in c.get("judges") or []}
+    if len(vendors) < 2:
+        return False, "fewer than two independent vendors read the frame"
+    if (c.get("biometric") or {}).get("status") == "PASS":
+        return False, "the biometric floor is not what holds this frame"
+    holds = list(c.get("hold_reasons") or [])
+    if not holds or any(not str(h).startswith(BIOMETRIC_HOLD_PREFIX) for h in holds):
+        return False, f"held for more than the unqualified floor: {holds}"
+    return True, ""
+
+
+def owner_confirmed_review(db, sha256: str) -> dict | None:
+    """The newest resolved review of these exact bytes, if the owner confirmed them as the same
+    person with a step-up; any later contrary decision wins (None)."""
+    if db is None or not sha256:
+        return None
+    from sqlalchemy import select
+
+    from .rnd import models as M
+
+    try:
+        M.ensure_tables(db)
+        with M.session(db) as s:
+            row = s.scalar(select(M.VisualIdentityReview).where(
+                M.VisualIdentityReview.image_sha256 == str(sha256).lower()[:64],
+                M.VisualIdentityReview.state == "resolved")
+                .order_by(M.VisualIdentityReview.id.desc()).limit(1))
+            if row is None or row.decision != "confirmed_same_person":
+                return None
+            su = (row.evidence or {}).get("owner_step_up") or {}
+            if su.get("step_up") is not True or not str(row.reviewer).startswith("owner:"):
+                return None
+            return {"review_id": row.id, "reviewer": row.reviewer,
+                    "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
+                    "via": su.get("via")}
+    except Exception:  # noqa: BLE001 - unreadable evidence confirms nothing
+        return None
+
+
+def owner_review_identity(db, sha256: str, check: dict | None, *,
+                          now: datetime | None = None) -> dict | None:
+    """Identity PASS from the owner's step-up review of these exact bytes, under the ruling;
+    None in every other case (ruling absent, frame not eligible, no confirmed review)."""
+    if not laura_review_ruled(now):
+        return None
+    ok, _why = review_eligible(check)
+    if not ok:
+        return None
+    rev = owner_confirmed_review(db, sha256)
+    if rev is None:
+        return None
+    return {"status": "PASS", "basis": REVIEW_BASIS, "ruling": LAURA_REVIEW_RULING, **rev,
+            "why": (f"{LAURA_REVIEW_RULING}: the owner confirmed these exact bytes as Laura "
+                    f"in step-up review {rev['review_id']}; two independent vendors read "
+                    f"her, no drift; the biometric floor stays UNMEASURED")}
+
+
 def production_calibration_refusals(cal: dict) -> list[str]:
     """ENG-VIS-IDENTITY: a production record must cite calibration that meets the floors in
     `identity_calibration` (sample sizes, the false-accept upper bound, the false-reject rate)
@@ -615,12 +721,20 @@ def open_review(db, *, product_class: str, subject: str, gate: dict,
         return row.id
 
 
-def resolve(db, review_id: int, *, decision: str, reviewer: str, note: str = "") -> dict:
-    """Record a human's reading. Does not approve anything for publication."""
+def resolve(db, review_id: int, *, decision: str, reviewer: str, note: str = "",
+            step_up: bool = False, via: str = "") -> dict:
+    """Record a human's reading. Does not approve anything for publication by itself.
+
+    `step_up=True` records that the owner made this reading behind a fresh step-up (the caller
+    enforces it, as `laura_approval.decide` does); only an `owner:` reviewer may claim one.
+    Under D-OWNER-LAURA-REVIEW (off until the owner rules) such a confirmation is what
+    `owner_review_identity` reads."""
     if decision not in REVIEW_DECISIONS:
         raise ValueError(f"decision must be one of {sorted(REVIEW_DECISIONS)}")
     if not str(reviewer or "").strip():
         raise ValueError("a review names its reviewer")
+    if step_up and not str(reviewer).startswith("owner:"):
+        raise ValueError("only an owner session can record a step-up review")
     from .rnd import models as M
 
     with M.session(db) as s:
@@ -632,6 +746,10 @@ def resolve(db, review_id: int, *, decision: str, reviewer: str, note: str = "")
         row.state, row.decision = "resolved", decision
         row.reviewer, row.note = str(reviewer).strip()[:64], str(note)[:4000]
         row.resolved_at = _now()
+        if step_up:
+            row.evidence = {**dict(row.evidence or {}),
+                            "owner_step_up": {"step_up": True, "via": str(via)[:40],
+                                              "at": row.resolved_at.isoformat()}}
     return {"review": review_id, "decision": decision, "publication_approved": False,
             "why": ("a review records what was seen; publication status is only ever "
                     "`visual.canonical.asset_status`")}
