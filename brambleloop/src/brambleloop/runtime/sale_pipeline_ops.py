@@ -58,6 +58,8 @@ def start_images(ctx: JobContext):
             if run.get("restarts"):
                 inputs["epoch"] = int(run["restarts"])
             hour = datetime.now(timezone.utc).strftime("%Y%m%d%H")
+            # ENG-GEN-STALL: the re-entered pass carries its wave to every later stage key.
+            inputs[IP.ADMISSION_WAVE] = f"h{hour}"
             job = enqueue(inputs, IP.stage_key(slug, version, release, IP.STAGES[0][0],
                                                epoch=int(run.get("restarts") or 0),
                                                route=route)

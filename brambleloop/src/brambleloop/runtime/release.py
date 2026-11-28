@@ -4378,8 +4378,11 @@ def handle_image_production(ctx: JobContext) -> dict:
             existing = session.scalar(select(Job).where(
                 Job.idempotency_key == fit_idempotency_key(key)))
             done_output = existing.outputs if existing is not None else None
+            # ENG-GEN-STALL: the run key includes the route; without it every duplicate
+            # continuation of a FLUX (~gallery) run read as another run's and raised.
             expected_run = image_production.run_key(inputs["slug"], inputs["version"],
-                                                    inputs["release"], inputs.get("ns") or "")
+                                                    inputs["release"], inputs.get("ns") or "",
+                                                    inputs.get("route") or "")
             done_valid = False
             if isinstance(done_output, dict):
                 status = done_output.get("status")
