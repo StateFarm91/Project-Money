@@ -219,48 +219,172 @@ def P_rows(db):
         return rows
 
 
-def test_genuine_failures_other_decisions_and_unreadable_attempts_stay_stopped():
+def test_genuine_failures_and_other_decisions_stay_stopped():
     db = _state()
     gid = _stop_garments_the_old_way(db)
-    _gid, _st, ev = _gap(db, "garments")
-    ids = [i for a in ev["failed_attempts"] for i in a["job_ids"]]
-    # (a) the attempts were genuine measurements: a built concept refused on its merits
-    with db.session() as s:
-        saved = {}
-        for j in s.scalars(select(Job).where(Job.id.in_(ids))):
-            saved[j.id] = dict(j.outputs or {})
-            out = dict(j.outputs or {})
-            out["gate"] = {"decision": "refused", "failed": ["novelty"], "unmeasured": [],
-                           "reasons": ["#87 novelty: too close to a catalogue design"]}
-            j.outputs = out
-    assert W.reopen_mismeasured_stops(db, now=NOW) == []
+    # (a) the concepts the attempts measured are still measured failures today (a built
+    # concept refused on its merits): the stop stands and the readback says why
+    real = W.slug_verdict_today
+    W.slug_verdict_today = lambda db, slug, today: "measured_failure"
+    try:
+        assert W.reopen_mismeasured_stops(db, now=NOW) == []
+    finally:
+        W.slug_verdict_today = real
     assert _gap(db, "garments")[1] == coverage.NOT_PURSUING
-    with db.session() as s:
-        for j in s.scalars(select(Job).where(Job.id.in_(ids))):
-            j.outputs = saved[j.id]
-    # (b) an attempt's job is gone (retention): nothing is inferred
-    def _attempt_ids(replace):
-        with db.session() as s:
-            row = s.get(CoverageGap, gid)
-            ev2 = dict(row.evidence or {})
-            ev2["failed_attempts"] = [dict(a, job_ids=[replace.get(i, i) for i in a["job_ids"]])
-                                      for a in ev2["failed_attempts"]]
-            row.evidence = ev2
-            flag_modified(row, "evidence")
-    gone = max(ids) + 10_000
-    with db.session() as s:
-        assert s.get(Job, gone) is None
-    _attempt_ids({ids[0]: gone})
-    assert W.reopen_mismeasured_stops(db, now=NOW) == []
-    assert _gap(db, "garments")[1] == coverage.NOT_PURSUING
-    _attempt_ids({gone: ids[0]})
+    seen = _stopped(db, "garments")
+    assert seen["verdict"] == "genuine_failures" and seen["standing"] >= W.MAX_FAILED_ATTEMPTS
+    # (b) an unreadable verdict proves nothing: the stop stands
+    W.slug_verdict_today = lambda db, slug, today: "unreadable"
+    try:
+        assert W.reopen_mismeasured_stops(db, now=NOW) == []
+    finally:
+        W.slug_verdict_today = real
     # (c) a stop this rule did not make (an owner or other decision) is never touched
     W._record_decision(db, gid, "owner_stopped", today=NOW.date())
     assert W.reopen_mismeasured_stops(db, now=NOW) == []
     assert _gap(db, "garments")[1] == coverage.NOT_PURSUING
+    assert _stopped(db, "garments")["verdict"] == "not_this_rules_stop"
     # and with the rule's own stop restored, the repair applies (the cases above were real)
-    W._record_decision(db, gid, "stopped_after_failures", today=NOW.date())
+    W._record_decision(db, gid, W.STOP_DECISION, today=NOW.date())
     assert [r["gap"] for r in W.reopen_mismeasured_stops(db, now=NOW)] == [gid]
+
+
+def _stopped(db, pod):
+    from datetime import datetime, timezone
+
+    from brambleloop.ops import production_evidence as pe
+
+    v = pe.factory_visibility(db, now=datetime.now(timezone.utc))["supply"]["stopped_arenas"]
+    got = [g for g in v["gaps"] if g["pod"] == pod]
+    assert len(got) == 1, v
+    assert set(got[0]["slug_verdicts"]) <= set(W.SLUG_VERDICTS), got
+    return got[0]
+
+
+# ---- ENG-P0-PIPELINE-2: production after adf600eb3 (19i34/19i35) still read the stop -------
+
+def _legacy_stop(db, pod, *, attempts, decision=True):
+    """A stop as old production rows hold it: the radar.score jobs are pruned (retention),
+    the attempts recorded slugs scored under the old bar (no gate: `score below threshold`),
+    or no attempts at all, and possibly no decision memory (recorded before it existed)."""
+    from brambleloop.improve import bus
+
+    gid, _st, _ev = _gap(db, pod)
+    coverage.advance(db, gid, coverage.NOT_PURSUING,
+                     reason=f"{max(2, len(attempts))} measured attempts without a promoted "
+                            f"concept (lesson 0)")
+    with db.session() as s:
+        row = s.get(CoverageGap, gid)
+        ev = dict(row.evidence or {})
+        ev["failed_attempts"] = attempts
+        row.evidence = ev
+        flag_modified(row, "evidence")
+    bus.publish(db, origin_cell="product_creativity", subject="creative_rejection",
+                statement=W._lesson_statement(pod, 2), evidence_ref=f"watchlist_gap:{gid}",
+                confidence="observed")
+    if decision:
+        W._record_decision(db, gid, W.STOP_DECISION, today=NOW.date(), attempts=2)
+    return gid
+
+
+def _old_attempt(slugs, ids, on):
+    return {"job_ids": ids, "on": on, "signature": {"fingerprint": [], "scores": []},
+            "measured": [{"job_id": i, "slug": sl, "score": 0.31, "discount": 0.8}
+                         for i, sl in zip(ids, slugs)]}
+
+
+def test_a_pruned_legacy_stop_is_rejudged_under_todays_rules_and_reopens():
+    """adf600eb3 skipped this stop (its jobs were gone); production kept `gap_not_pursuing`.
+    Re-asked today, both slugs are placeholders refused by #88: nothing measured the arena."""
+    db = _state()
+    gone = [990001, 990002, 990003, 990004]
+    gid = _legacy_stop(db, "garments", attempts=[
+        _old_attempt(PLACEHOLDERS, gone[:2], "2026-10-28"),
+        _old_attempt(PLACEHOLDERS, gone[2:], "2026-11-04")])
+    with db.session() as s:
+        assert not list(s.scalars(select(Job.id).where(Job.id.in_(gone))))
+    assert P.research_status(db, "garments", today=NOW.date(), now=NOW)["why"] == \
+        "gap_not_pursuing"
+    got = W.record_comparison(db, now=NOW)
+    assert {"gap": gid, "pod": "garments"} in got["reopened"], got["reopened"]
+    assert _gap(db, "garments")[1] == coverage.UNCOVERED
+    seen = _stopped(db, "garments")
+    assert seen["verdict"] == "reopened" and seen["basis"] == "attempts", seen
+    assert seen["slug_verdicts"] == {"no_concept": 2}, seen
+    assert P.research_status(db, "garments", today=NOW.date(), now=NOW)["status"] == \
+        P.RESEARCH_PRESENT
+    with db.session() as s:
+        assert s.scalar(select(Lesson).where(Lesson.evidence_ref == f"watchlist_gap:{gid}")
+                        ).withdrawn_at is not None
+
+
+def test_a_legacy_stop_with_no_attempts_or_decision_is_judged_on_todays_routing():
+    """Hats: no attempt on record and no decision memory; the concepts review routes today
+    are two #88 placeholders and one that promotes today -- none measures a failure."""
+    db = _state()
+    gid = _legacy_stop(db, "hats", attempts=[], decision=False)
+    W.reopen_mismeasured_stops(db, now=NOW)
+    assert _gap(db, "hats")[1] == coverage.UNCOVERED
+    seen = _stopped(db, "hats")
+    assert seen["verdict"] == "reopened" and seen["basis"] == "routed_today", seen
+    assert seen["slug_verdicts"].get("no_concept") == 2, seen
+    assert set(seen["slug_verdicts"]) <= {"no_concept", "promotes_today"}, seen
+    assert W._decision(db, gid)["last"] == W.REOPENED_DECISION
+    assert P.research_status(db, "hats", today=NOW.date(), now=NOW)["status"] == \
+        P.RESEARCH_PRESENT
+
+
+def test_mutation_the_adf600eb3_repair_leaves_the_pruned_stop_closed():
+    """The defect restored: re-judging only from surviving job rows. The pruned stop stays."""
+    db = _state()
+    _legacy_stop(db, "garments", attempts=[
+        _old_attempt(PLACEHOLDERS, [990011, 990012], "2026-10-28"),
+        _old_attempt(PLACEHOLDERS, [990013, 990014], "2026-11-04")])
+    real = W._attempt_slugs
+    W._attempt_slugs = lambda db, a: []          # no re-judgement from the attempt record
+    try:
+        W.reopen_mismeasured_stops(db, now=NOW)
+    finally:
+        W._attempt_slugs = real
+    assert _gap(db, "garments")[1] == coverage.NOT_PURSUING
+    assert P.research_status(db, "garments", today=NOW.date(), now=NOW)["why"] == \
+        "gap_not_pursuing"
+
+
+def test_slug_verdicts_today_are_the_radar_rule():
+    db = _state()
+    for slug in PLACEHOLDERS:
+        assert W.slug_verdict_today(db, slug, NOW.date()) == "no_concept"
+    assert W.slug_verdict_today(db, "no-such-concept", NOW.date()) == "unknown_concept"
+
+
+def test_end_to_end_reopened_arenas_feed_cir_draft_through_the_cadence_jobs():
+    """Production's two stops (garments: pruned attempts; hats: none on record), then only the
+    cadence jobs: the boot/daily comparison reopens both, the pool admits, intake approves,
+    radar.score and supply.admit enqueue `cir.draft` for garments and hats concepts."""
+    from collections import Counter
+
+    import test_supply_lane as LANE
+
+    from brambleloop.products import supply
+
+    db = _state()
+    _legacy_stop(db, "garments", attempts=[
+        _old_attempt(PLACEHOLDERS, [990021, 990022], "2026-10-28"),
+        _old_attempt(PLACEHOLDERS, [990023, 990024], "2026-11-04")])
+    _legacy_stop(db, "hats", attempts=[], decision=False)
+    judge, restore = LANE._with_judge()
+    try:
+        SF._drain(db, cycles=4)
+    finally:
+        restore()
+    rows = {r.slug: r for r in P_rows(db)}
+    drafted = Counter(rows[sl].pod for sl in SF._drafts(db) if sl in rows)
+    assert drafted["garments"] >= 1 and drafted["hats"] >= 1, drafted
+    admitted = {a for a, _d in SF._rows(db, supply.ADMITTED)}
+    assert {sl for sl in SF._drafts(db) if rows.get(sl) and rows[sl].pod in
+            ("garments", "hats")} <= admitted        # only through the one door
+    assert LANE._systemic_open(db)                    # nothing was published
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]

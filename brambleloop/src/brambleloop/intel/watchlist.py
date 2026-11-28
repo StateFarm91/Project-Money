@@ -1024,69 +1024,168 @@ def _lesson_statement(pod: str, n: int) -> str:
 
 
 REOPENED_DECISION = "reopened_mismeasured_stop"
+STOP_DECISION = "stopped_after_failures"
+STOP_REJUDGED_ACTION = "watchlist.stop_rejudged"
+# Why a `not_pursuing` watchlist gap is or is not reopened (fixed vocabulary, readback).
+STOP_VERDICTS = ("reopened", "genuine_failures", "not_this_rules_stop")
+# How one slug of a stopping attempt reads under today's rules (fixed vocabulary).
+SLUG_VERDICTS = ("measured_failure", "no_concept", "promotes_today", "gate_waiting",
+                 "unknown_concept", "unreadable")
+
+
+def _stop_by_this_rule(db, gid: int, gap_reason: str) -> bool:
+    """The gap was stopped by `review`'s MAX_FAILED_ATTEMPTS rule, and no later decision
+    overrode it. A stop recorded before the decision memory existed is recognised by the
+    reason `review` writes ("N measured attempts without a promoted concept")."""
+    last = _decision(db, gid).get("last")
+    if last is not None:
+        return last == STOP_DECISION
+    return "measured attempts without a promoted concept" in str(gap_reason or "")
+
+
+def slug_verdict_today(db, slug: str, today: date) -> str:
+    """How `radar.score` would read this concept today (read-only, CA$0, no model call):
+    the same `promotion_verdict` radar.scan and radar.score ask."""
+    from ..creative.preengineering import judged_no_concept
+    from ..radar.opportunity import score_concept
+    from ..runtime import pipeline
+
+    try:
+        seed = pipeline._seed_for(slug, db)          # noqa: SLF001 - the handlers' own lookup
+        if seed is None:
+            return "unknown_concept"
+        c = pipeline._score_inputs(db, score_concept(seed, today))  # noqa: SLF001
+        v = pipeline.promotion_verdict(db, seed, c, today)
+    except Exception:  # noqa: BLE001 - an unreadable verdict proves nothing either way
+        return "unreadable"
+    if v["promote"]:
+        return "promotes_today"
+    gate = v.get("gate") or {}
+    if gate and judged_no_concept(gate):
+        return "no_concept"
+    if gate and (str(gate.get("decision") or "").lower() == "waiting" or gate.get("unmeasured")):
+        return "gate_waiting"
+    return "measured_failure"
+
+
+def _attempt_slugs(db, attempt: dict) -> list[str]:
+    slugs = [str(m.get("slug")) for m in attempt.get("measured") or []
+             if isinstance(m, dict) and m.get("slug")]
+    if slugs:
+        return sorted(set(slugs))
+    from sqlalchemy import select
+
+    from ..core.models import Job
+
+    ids = [int(i) for i in attempt.get("job_ids") or []]
+    if not ids:
+        return []
+    with db.session() as s:
+        return sorted({str((j.outputs or {}).get("slug") or (j.inputs or {}).get("slug"))
+                       for j in s.scalars(select(Job).where(Job.id.in_(ids)))
+                       if (j.outputs or {}).get("slug") or (j.inputs or {}).get("slug")})
+
+
+def _routed_today(db, pod: str) -> list[str]:
+    """The concepts `review` would route to this arena today (its own matching rule)."""
+    from ..radar.intake import pool_with_intake
+    from . import pods
+
+    p = pods.BY_KEY.get(pod)
+    if p is None:
+        return []
+    return sorted({sd.slug for sd in pool_with_intake(db) if p.matches(sd.slug.replace("-", " "))})
+
+
+def _attempt_stands(db, attempt: dict, today: date, verdicts: dict) -> bool:
+    """A stopping attempt still stands only if today's rules would still read it as a
+    measured failure: at least one of its concepts is measured and not promoted today. A
+    placeholder slot with no concept (#88), a concept that promotes today, a gate waiting on
+    a judgement or a concept no longer in the pool measures nothing about the arena now.
+    An unreadable verdict keeps the attempt (nothing is inferred)."""
+    slugs = _attempt_slugs(db, attempt)
+    if not slugs:
+        return True                       # nothing to re-judge: the stop stands
+    for slug in slugs:
+        if slug not in verdicts:
+            verdicts[slug] = slug_verdict_today(db, slug, today)
+    return any(verdicts[s] in ("measured_failure", "unreadable") for s in slugs)
 
 
 def reopen_mismeasured_stops(db, *, now: datetime | None = None,
                              today: date | None = None) -> list[dict]:
-    """ENG-P0-PIPELINE (production 46908fe66, 2026-11-28): repair a watchlist gap that
-    `review` stopped (`not_pursuing`) on attempts that measured nothing about its arena.
+    """ENG-P0-PIPELINE: repair a watchlist gap that `review` stopped (`not_pursuing`) on
+    attempts that, under today's rules, measured nothing about its arena.
 
-    Before this fix `score_outcome` counted a radar.score of a placeholder radar slot --
-    refused by #88 because it carries no concept at all -- as a measured failure. In the
-    garments and hats arenas every slot `review` routes is such a placeholder
-    (cropped-cardigan, lattice-triangle-shawl, cloudline-baby-hat, alpine-slouch-beanie), so
-    two "attempts" stopped the gap, and `concept_pool.research_status` then refused the
-    arena's research to the pool's own READY original concepts for good (production:
-    7 READY, 0 admitted, `gap_not_pursuing`).
+    Production 46908fe66 / 91a14f6cc (2026-11-28): garments 4 and hats 3 READY pool concepts
+    wait on `gap_not_pursuing`. Every concept `review` routes to those arenas is a radar slot
+    with no concept (cropped-cardigan, lattice-triangle-shawl, cloudline-baby-hat,
+    alpine-slouch-beanie), refused by #88, or one that promotes today (chunky-ribbed-scarf).
+    adf600eb3 re-judged only from the attempts' stored radar.score outputs and required every
+    job row to survive; production still read `gap_not_pursuing` after it deployed (19i34,
+    19i35). The stops are older than today's rules (D-OWNER-RESEARCH-BAR changed the bar; a
+    slot that then scored under it now reaches #88), and their stored outputs say only
+    "score below threshold" -- a measurement under a rule that no longer stands.
 
-    Only a stop this rule made (`stopped_after_failures` is the gap's last decision) is
-    re-judged, from the attempts' own radar.score jobs under today's `score_outcome`. If
-    fewer than MAX_FAILED_ATTEMPTS of them are still measured failures the gap moves
-    `not_pursuing -> uncovered` (a move the lifecycle allows), keeps only the genuine
-    attempts, and the stop's lesson is withdrawn with this evidence. A stop whose jobs cannot
-    all be read is left as it is (nothing is inferred). An owner or other decision is never
-    touched. No gate is changed: research, intake's evidence floor, originality and the
-    pre-engineering gate still judge every concept that follows."""
+    Now each stopping attempt is re-judged by asking today's `promotion_verdict` (the one
+    rule radar.scan and radar.score use; read-only, CA$0) about the concepts it measured
+    (from the attempt record, else its jobs). With no attempt on record, the concepts
+    `review` would route today stand in. If fewer than MAX_FAILED_ATTEMPTS attempts still
+    stand, the gap moves `not_pursuing -> uncovered` (a move the lifecycle allows), keeps the
+    standing attempts, and the stop's lesson is withdrawn with this evidence. Only a stop this
+    rule made is re-judged; an owner or other decision is never touched. Every pass records
+    one `watchlist.stop_rejudged` row (pods, verdict codes, slug-verdict counts) for the
+    readback. No gate is changed: research, intake, originality and the pre-engineering gate
+    still judge every concept that follows."""
+    from collections import Counter
+
     from sqlalchemy import select
     from sqlalchemy.orm.attributes import flag_modified
 
-    from ..core.models import CoverageGap, Job, Lesson
+    from ..core.models import AuditLog, CoverageGap, Lesson
     from ..improve import bus
     from . import coverage
 
     now = _now(now)
     today = today or now.date()
     with db.session() as s:
-        gaps = [(g.id, g.pod, dict(g.evidence or {})) for g in s.scalars(
+        gaps = [(g.id, g.pod, dict(g.evidence or {}), g.reason) for g in s.scalars(
             select(CoverageGap).where(CoverageGap.benchmark_key == WATCHLIST_KEY,
                                       CoverageGap.state == coverage.NOT_PURSUING)
             .order_by(CoverageGap.id))]
-    out = []
-    for gid, pod, ev in gaps:
-        if _decision(db, gid).get("last") != "stopped_after_failures":
+    out, record = [], []
+    verdicts: dict[str, str] = {}
+    for gid, pod, ev, gap_reason in gaps:
+        if not _stop_by_this_rule(db, gid, gap_reason):
+            record.append({"gap": gid, "pod": pod, "verdict": "not_this_rules_stop"})
             continue
         attempts = [a for a in ev.get("failed_attempts") or [] if isinstance(a, dict)]
-        ids = [int(i) for a in attempts for i in a.get("job_ids") or []]
-        if not attempts or not ids:
+        basis = "attempts"
+        if not attempts:
+            basis = "routed_today"
+            attempts = [{"measured": [{"slug": sl} for sl in _routed_today(db, pod)],
+                         "virtual": True}]
+        standing = [a for a in attempts if _attempt_stands(db, a, today, verdicts)]
+        real = [a for a in standing if not a.get("virtual")]
+        slugs = sorted({sl for a in attempts for sl in _attempt_slugs(db, a)})
+        counts = dict(sorted(Counter(verdicts.get(sl, "unreadable") for sl in slugs).items()))
+        if (basis == "attempts" and len(standing) >= MAX_FAILED_ATTEMPTS) or (
+                basis == "routed_today" and standing):
+            record.append({"gap": gid, "pod": pod, "verdict": "genuine_failures",
+                           "basis": basis, "attempts": len(attempts),
+                           "standing": len(standing), "slug_verdicts": counts})
             continue
-        with db.session() as s:
-            found = set(s.scalars(select(Job.id).where(Job.id.in_(ids))))
-        if found != set(ids):
-            continue                      # an attempt's jobs are gone: cannot re-judge
-        genuine = [a for a in attempts if score_outcome(
-            db, a.get("job_ids"), now=now, settle=timedelta(0))["outcome"] == "failed"]
-        if len(genuine) >= MAX_FAILED_ATTEMPTS:
-            continue
-        dropped = len(attempts) - len(genuine)
-        reason = (f"reopened: {dropped} of {len(attempts)} stopping attempts routed only radar "
-                  f"slots with no concept (#88), which measure nothing about the {pod} arena")
+        dropped = len(attempts) - len(standing) if basis == "attempts" else 0
+        reason = (f"reopened: under today's rules {len(standing)} of the stopping attempts "
+                  f"still measure the {pod} arena ({basis}); the rest routed radar slots with "
+                  f"no concept (#88) or concepts that promote today")
         coverage.advance(db, gid, coverage.UNCOVERED, reason=reason)
         with db.session() as s:
             row = s.get(CoverageGap, gid)
-            row.evidence = {**(row.evidence or {}), "failed_attempts": genuine,
+            moved = [a for a in attempts if a not in standing and not a.get("virtual")]
+            row.evidence = {**(row.evidence or {}), "failed_attempts": real,
                             "mismeasured_attempts": (list((row.evidence or {}).get(
-                                "mismeasured_attempts") or []) + [a for a in attempts
-                                                                  if a not in genuine])[-10:],
+                                "mismeasured_attempts") or []) + moved)[-10:],
                             "design_job_ids": None}
             flag_modified(row, "evidence")
             lessons = list(s.scalars(select(Lesson.id).where(
@@ -1094,16 +1193,24 @@ def reopen_mismeasured_stops(db, *, now: datetime | None = None,
                 Lesson.subject == "creative_rejection", Lesson.withdrawn_at.is_(None))))
         withdrawn = []
         for lid in lessons:
-            got = bus.withdraw(db, lid, reason=("the stop it recorded counted radar slots with "
-                                                "no concept as measured attempts"),
+            got = bus.withdraw(db, lid, reason=("under today's rules the stop it recorded "
+                                                "measured no concept of this arena"),
                                evidence_ref=f"watchlist_gap:{gid}:{REOPENED_DECISION}",
                                withdrawn_by="market_radar")
             if got.get("withdrawn"):
                 withdrawn.append(lid)
         decided = _record_decision(db, gid, REOPENED_DECISION, today=today,
-                                   dropped=dropped, kept=len(genuine),
-                                   lessons_withdrawn=withdrawn)
+                                   dropped=dropped, kept=len(real), basis=basis,
+                                   slug_verdicts=counts, lessons_withdrawn=withdrawn)
+        record.append({"gap": gid, "pod": pod, "verdict": "reopened", "basis": basis,
+                       "attempts": len(attempts), "standing": len(standing),
+                       "slug_verdicts": counts})
         out.append({"gap": gid, "pod": pod, **decided})
+    if gaps:
+        with db.session() as s:
+            s.add(AuditLog(actor="market_radar", action=STOP_REJUDGED_ACTION,
+                           artifact="watchlist", detail={"at": now.isoformat(),
+                                                         "gaps": record}))
     return out
 
 
