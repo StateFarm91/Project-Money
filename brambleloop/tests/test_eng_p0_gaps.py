@@ -13,6 +13,9 @@
    guard had forced to SHADOW (no release-eligible record for its tree). The recorded phase
    then disagreed with the effective one and a P1 mismatch opened; the owner was never told
    why. An upward move is now refused, naming the boot guard's reasons.
+4. Railway autonomous (TEST-GAP): nothing asserted that EVERY scheduler cadence has a
+   registered handler and an agent permitted to run it (tests/test_cert_wiring.py checks a
+   named subset). A cadence without either dead-letters forever in production.
 
 Run: cd brambleloop && PYTHONPATH=src $PY tests/test_eng_p0_gaps.py
 """
@@ -235,6 +238,34 @@ def test_3_a_rollback_to_shadow_is_never_refused_by_the_boot_guard():
             assert out["to"] == "shadow", out
         finally:
             _restore(saved)
+
+
+# ---------------------------------------------------------------------------
+# 4. Every cadence the scheduler enqueues has a handler and a permitted agent
+
+
+def test_4_every_cadence_is_handled_and_permitted():
+    from brambleloop.agents.registry import PermissionDenied, Registry
+    from brambleloop.runtime import pipeline  # noqa: F401 -- registers handlers
+    from brambleloop.runtime.worker import CADENCES, handlers
+
+    db = _phase_db()
+    reg = Registry(db)
+    reg.seed_defaults()
+    assert len(CADENCES) >= 100, len(CADENCES)      # the real list, not an empty import
+    names = [c[0] for c in CADENCES]
+    assert len(names) == len(set(names)), "duplicate cadence names"
+    problems = []
+    for name, agent, job_type, every_s in CADENCES:
+        if handlers.get(job_type) is None:
+            problems.append(f"{name}: no handler for {job_type}")
+        try:
+            reg.authorize(agent, job_type)
+        except PermissionDenied as exc:
+            problems.append(f"{name}: agent {agent} may not run {job_type}: {exc}")
+        if not (isinstance(every_s, int) and every_s > 0):
+            problems.append(f"{name}: interval {every_s!r}")
+    assert not problems, problems
 
 
 if __name__ == "__main__":
