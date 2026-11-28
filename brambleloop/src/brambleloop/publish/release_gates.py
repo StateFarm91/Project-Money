@@ -1893,6 +1893,32 @@ def superseded_release(db, *, slug: str, version: str) -> dict:
                     f"certified release ({slug}@{newest}); only the newest may publish")}
 
 
+def company_wide_halts(db) -> list[str]:
+    """Signatures of open publication-halting incidents bound to NO product (ENG-P0-GAPS).
+
+    Audit F-02 already reads such a row (the boot guard's `release.unproven_build`, for one)
+    as halting the company, and the readback counts it as `global_halting_incident`. The
+    per-product filter (`IncidentTracker.open_incidents`) keeps only this product's rows and
+    the `systemic-halt:` row, so publication never saw it. Read here by `for_publish` only:
+    certification, supply and marketing are QA and drafting, unchanged (ENG-SUPPLY-LANE).
+    The systemic row is left to `staleness`, which already reads it. Unreadable: fail closed.
+    """
+    from sqlalchemy import select
+
+    from ..core.models import Incident
+
+    try:
+        with db.session() as s:
+            rows = list(s.scalars(select(Incident).where(
+                Incident.resolved == False,  # noqa: E712
+                Incident.halts_publication.is_(True),
+                Incident.product_slug.is_(None) | (Incident.product_slug == ""))))
+            return sorted(str(r.signature) for r in rows
+                          if not str(r.signature or "").startswith("systemic-halt:"))
+    except Exception as exc:  # noqa: BLE001 - an unreadable incident table never publishes
+        return [f"incidents unreadable ({type(exc).__name__})"]
+
+
 #: The two Etsy-facing stages `for_publish` judges. A private draft (createDraftListing) is
 #: not shown to buyers; activation is public publication.
 STAGE_DRAFT = "draft"
@@ -1922,6 +1948,11 @@ def for_publish(db, *, slug: str, version: str, today: date | None = None,
                               issue=not stale["blocks"] and window["may_launch_seasonally"],
                               persist_supplements=not read_only)
     reasons = list(stale["reasons"])
+    company = company_wide_halts(db)
+    if company:
+        reasons.append(f"halted company-wide (Gate E, audit F-02): {len(company)} open "
+                       f"publication-halting incident(s) bound to no product: "
+                       + ", ".join(company[:3]))
     superseded = superseded_release(db, slug=slug, version=version)
     if superseded["superseded"]:
         reasons.append(superseded["why"])
