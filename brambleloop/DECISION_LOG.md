@@ -5163,3 +5163,14 @@ Tests: `tests/test_owner_photo_vision.py` (5). `test_owner_directive_approve_all
   readback's per-department `applied` counts are not inflated by them.
 - **Commerce** stays UNMEASURED until real orders exist; nothing is simulated.
 - **Reversible.** Yes: drop the cadence, or retire the rows; the levers read active rows only.
+
+## D-OWNER-DEPLOY-19i36 — 2026-11-28
+
+Batch 19i36 (integration 70214b23b) is deployed. It contains:
+- VISION-GATE-ROUTE: the adapters and the OpenAI judge use the vision route actually in force, and the capability probe gets a reuse rule;
+- VISION-UNKNOWNS (fidelity-checks/5): the OpenAI judge, re-dyed stripe region_palette and uneven-light coaster:palette;
+- D-OWNER-PHOTO-VISION: the anthropic-vision directive activation the owner approved in chat, at CA$2/day and CA$10/month;
+- the single paid identity call per vendor;
+- OWNER-CARD-REVERIFY: owner-card blocks that list only UNKNOWN frames are re-judged once per usable vision route.
+
+Authority: the owner's directive of 2026-11-28. The targeted suites pass: 651, plus 179 in the redrive and record set. SHADOW remains until a recorded full-suite run on the deployed tree exists.
