@@ -539,8 +539,8 @@ class Flux3Generator:
         an accepted lifestyle frame, a Laura frame without an accepted product frame, or a
         release with no certified PDF to condition the product master on)."""
         if role in (ANCHOR_ROLE, ANCHOR_SIDE_ROLE):
-            if not rel.pdf_pages:
-                return None
+            # TOPVIEW-FIX: no PDF pages no longer drops to the diagram-led route
+            # (`image_stages.manual_product` uses the release's texture and layout renders).
             view = ("side" if role == ANCHOR_SIDE_ROLE else
                     "top" if S.is_vessel_release(rel.rules) else "flat")
             base = self._prior(references, CORRECTION_LABEL)

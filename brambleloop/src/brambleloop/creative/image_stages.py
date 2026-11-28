@@ -1103,13 +1103,20 @@ def manual_product(release: Release, *, view: str, size: str = PRODUCT_SIZE, ren
     person or room. With `correction_base` (a failed candidate) and the gate's `codes`, a
     targeted edit of that candidate instead. The camera is the fidelity gate's view
     (`flat`, or a vessel's `top`/`side`)."""
-    if not release.pdf_pages:
-        raise StageRefused("the manual method conditions on the certified PDF's pages; this "
-                           "release has none rendered")
     render = renderer or flux3_renderer()
     limit = _limit(render)
     lead = [("correction_base", str(correction_base))] if correction_base else []
-    pages, sent = _page_items(release, min(limit, 10) - len(lead))
+    if release.pdf_pages:
+        pages, sent = _page_items(release, min(limit, 10) - len(lead))
+    else:
+        # TOPVIEW-FIX (production candidates 69/70, housewarming-key-basket): a release whose
+        # certified PDF pages are not available fell back to the diagram-led route and its old
+        # prompt. It now keeps the manual method: the prose spec and the camera, with the
+        # release's own stitch-texture and layout renders as references, labelled as
+        # drawings to read for stitch, proportion and colour order only.
+        by = dict(zip(PRODUCT_ROLES, release.pattern_refs))
+        pages = [("cir_texture", by["product_texture"]), ("cir_layout", by["product_layout"])]
+        sent = []
     plan = _number_pages(_plan(lead + pages, limit, pdf_pages=sent,
                                pdf_sha256=release.pdf_sha256), sent)
     if correction_base:
@@ -1123,6 +1130,7 @@ def manual_product(release: Release, *, view: str, size: str = PRODUCT_SIZE, ren
                 features_laura=False, renderer=render, work_dir=work_dir, db=db,
                 job_id=job_id, max_attempts=max_attempts, purpose=purpose)
     cand.receipt.update(method=MANUAL_METHOD, view=view,
+                        pdf_pages_available=bool(release.pdf_pages),
                         correction_of=_sha(correction_base) if correction_base else None,
                         correction_codes=list(codes) if correction_base else [])
     return cand

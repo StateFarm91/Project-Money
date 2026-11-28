@@ -31,7 +31,11 @@ from typing import Mapping, Sequence
 
 from ..gateway import prompts
 
-MANUAL_METHOD = "manual_method/1"
+MANUAL_METHOD = "manual_method/2"
+# /2 (TOPVIEW-FIX, production candidate 70): the vessel top view states the camera in the
+# owner's Stage 4 words and forbids the three-quarter view it came back as; a camera defect
+# (WRONG_CAMERA_VIEW) is named in the correction; a release without certified PDF pages keeps
+# the method (texture and layout renders as drawings) instead of the old diagram-led route.
 BUILDER_VERSION = "flux3-manual-builder/1.0.0"
 _IMG = dict(system="", output_schema=("image",), max_output_tokens=1)
 
@@ -76,6 +80,20 @@ PRODUCT = prompts.register(prompts.Prompt(
         "watermark, collage or {second}. Output one square image. The product must "
         "faithfully represent the pattern rather than an embellished alternative.")))
 
+# TOPVIEW-FIX: the same request for a release whose certified PDF pages are not available; the
+# references are the release's own renders and the prose spec is the authority.
+PRODUCT_FROM_RENDERS = prompts.register(prompts.Prompt(
+    name="image.flux3.manual.product_from_renders", version="1", **_IMG, template=(
+        "Create one photorealistic product visualization for Brambleloop Studio's crochet "
+        "pattern listing. {reference_map} The written specification below is the authority; "
+        "the attached renderings show the certified stitch and colour order only. Never "
+        "reproduce their drawing style, labels or camera in the image.\n\n"
+        "{spec}\n\n{colours}\n\n{negatives}\n\n"
+        "Photograph-style composition: {composition} Camera: {camera} Sharp fabric detail, "
+        "realistic texture and depth, natural shadows. No person, hands, props, text, logo, "
+        "watermark, collage or {second}. Output one square image. The product must "
+        "faithfully represent the pattern rather than an embellished alternative.")))
+
 CORRECTION = prompts.register(prompts.Prompt(
     name="image.flux3.manual.correction", version="1", **_IMG, template=(
         "Edit image 1 only, to fix: {defects}. {reference_map} The remaining attachments are "
@@ -113,7 +131,7 @@ STYLED = prompts.register(prompts.Prompt(
         "child. {camera} Soft natural daylight, gentle background depth of field, a calm "
         "natural-home look. No text, watermark or logo. Output one square image.")))
 
-SECTIONS = (PRODUCT, CORRECTION, LIFESTYLE, STYLED)
+SECTIONS = (PRODUCT, PRODUCT_FROM_RENDERS, CORRECTION, LIFESTYLE, STYLED)
 
 
 # ---- certified facts as art-directed prose ---------------------------------------------------
@@ -376,9 +394,12 @@ CAMERA = {
     "flat": ("directly overhead, square to the item, every piece laid completely flat and "
              "unfolded with no folds, drape or tucked edges, so every edge and band is "
              "visible."),
-    "top": ("straight down at 90 degrees over the centre of the opening of the empty item "
-            "standing on its base, so the rim's whole outline and every corner are visible; "
-            "nothing inside it."),
+    "top": ("directly overhead: the camera is perpendicular to the opening, pointing "
+            "straight down at 90 degrees over its centre, the empty item standing on its "
+            "base. The whole rim is seen as its true outline (a circle stays a circle, every "
+            "corner of a polygon is visible); you see the rim, the inside and the base, and "
+            "none of the outside of the wall. Not a three-quarter, oblique or elevated angled "
+            "view; no perspective distortion; nothing inside it."),
     "side": ("level with the middle of the wall, looking horizontally at one flat side of the "
              "empty item standing on its base; the top rim is seen edge-on as a straight line "
              "and the inside is not visible, so every colour band up the wall can be read."),
@@ -395,6 +416,11 @@ def _ref_map(roles: Sequence[str]) -> str:
         "product_master": "the accepted product master: the exact finished item to depict",
         "product_master_side": "the same accepted item from the side, standing",
         "correction_base": "the image to edit",
+        "cir_texture": ("a rendering of the certified stitch texture (a drawing: use it for "
+                        "the stitch and the colours only, never its drawing style)"),
+        "cir_layout": ("a technical drawing of the certified layout (use it for proportions "
+                       "and the colour order only; never copy its drawing style, labels or "
+                       "camera)"),
         "campaign_reference": ("the approved campaign image of this listing: use it only for "
                                "the location, light and styling, never for the product or the "
                                "person"),
@@ -422,11 +448,12 @@ def build_product(rules: Mapping, roles: Sequence[str], *, view: str,
     comp = composition(rules)
     camera = CAMERA[view]
     second = f"second {noun(rules)}" if int(rules.get("piece_count") or 1) == 1 else "extra piece"
-    text = PRODUCT.render(reference_map=_ref_map(roles), spec=product_spec(rules),
-                          colours=colour_sequence(rules),
-                          negatives=negatives(rules, extra_negatives),
-                          composition=comp["text"], camera=camera, second=second)
-    return _built(text, (PRODUCT,), {"roles": tuple(roles), "view": view,
+    tpl = PRODUCT if any(str(r).startswith("pdf_") for r in roles) else PRODUCT_FROM_RENDERS
+    text = tpl.render(reference_map=_ref_map(roles), spec=product_spec(rules),
+                      colours=colour_sequence(rules),
+                      negatives=negatives(rules, extra_negatives),
+                      composition=comp["text"], camera=camera, second=second)
+    return _built(text, (tpl,), {"roles": tuple(roles), "view": view,
                                      "release": rules["release_hash"], "method": MANUAL_METHOD,
                                      "surface": comp["surface_hex"]})
 
@@ -458,6 +485,10 @@ def defects_for(rules: Mapping, codes: Sequence[str]) -> list[str]:
                        + ", never knitting or rope")
         elif c == "WRONG_ASPECT_RATIO":
             out.append(f"the proportions; the item is {_size(rules)}")
+        elif c == "WRONG_CAMERA_VIEW":
+            out.append("the camera: it must be directly overhead, perpendicular to the "
+                       "opening, so the rim is seen as its true outline and none of the "
+                       "outside wall shows; change only the camera, keep the item identical")
         elif c == "WRONG_PIECE_COUNT":
             out.append(f"the number of pieces; there are exactly "
                        f"{int(rules.get('piece_count') or 1)}")

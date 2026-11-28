@@ -136,7 +136,7 @@ OWNER_METHOD = "owner_two_step/1"
 PRODUCT_FRAME_LABEL = "accepted_product_frame"
 # ENG-MANUAL-METHOD (`creative.manual_method.MANUAL_METHOD`, kept equal by a test): part of the
 # generation-method version, and the labels of the prior candidates it hands the generator.
-MANUAL_METHOD_VERSION = "manual_method/1"
+MANUAL_METHOD_VERSION = "manual_method/2"
 CORRECTION_LABEL = "correction_base"
 PRODUCT_SIDE_LABEL = "accepted_product_side"
 CAMPAIGN_LABEL = "campaign_reference"
@@ -3586,7 +3586,7 @@ def _sweep_verify_reverify(db, key: str, stages: dict, *, follow, restarted: lis
 # not-ready frame "UNKNOWN (failed [], unknown ['motif_fidelity', 'realism', 'anatomy',
 # 'identity', 'outfit'])" -- the vision questions the unfunded judges never answered (the
 # adapters were gated on Anthropic `image_vision` alone; VISION-GATE-ROUTE). `_redrive_kind`
-# read the stage as "none" (final_block), so no later fix -- routed vision, fidelity-checks/5,
+# read the stage as "none" (final_block), so no later fix -- routed vision, fidelity-checks/5 and later,
 # an Anthropic activation -- would ever re-read those frames: stranded for good.
 # Such a run (only UNKNOWNs, no FAILed frame) is restarted ONCE per (verify version, vision
 # judges version, adapter route, the vendor the routed judge would use now) at `verification`

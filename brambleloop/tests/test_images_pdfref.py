@@ -266,13 +266,17 @@ def test_a_substituted_page_is_refused_before_anything_is_sent():
     assert stub.calls == []
 
 
-def test_without_a_certified_pdf_the_request_is_the_cir_references_alone():
+def test_without_a_certified_pdf_the_request_is_the_cir_texture_and_layout():
+    # TOPVIEW-FIX (manual_method/2): with no certified pages the master keeps the manual
+    # method, with the release's own texture and layout renders (not the four diagrams).
     g, stub = _gen(pdf=None)
     prepared = g.prepare_references(slug=SLUG, version=VER, release=REL)
     assert not any(PR.is_page_ref(r) for r in prepared)
-    g.generate(stage="product_generation", role=FG.ANCHOR_ROLE, brief="",
-               references=_orchestrator_refs(prepared), outfit=None, attempt=1)
-    assert len(stub.calls[0]["refs"]) == len(S.PRODUCT_ROLES)
+    out = g.generate(stage="product_generation", role=FG.ANCHOR_ROLE, brief="",
+                     references=_orchestrator_refs(prepared), outfit=None, attempt=1)
+    roles = [r["role"] for r in out["identity_evidence"]["references"]]
+    assert roles == ["cir_texture", "cir_layout"], roles
+    assert len(stub.calls[0]["refs"]) == 2
 
 
 # ----------------------------------------------------------------------------- spend

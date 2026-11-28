@@ -1435,7 +1435,12 @@ REJUDGED_CHECKS = ("craft_texture", ":wall_bands", ":palette", ":rim")
 # even light nothing changes. A lifestyle frame's region_palette also groups off-palette
 # colour by hue (`_off_hue_group`): a re-dyed stripe FAILs instead of passing. Runs parked
 # UNKNOWN on `coaster:palette` are re-judged once.
-FIDELITY_CHECK_VERSION = "fidelity-checks/5"
+# TOPVIEW-FIX: "/6" (cut as "/5" before vision-unknowns took /5; renumbered at the 19i37
+# integration). A vessel's top view is first checked for its camera (outline axis ratio;
+# WRONG_CAMERA_VIEW when foreshortened) and its corners are counted on the rectified outline.
+# Production 2026-11-28 candidate 70 (housewarming-key-basket, a round vessel shot at a steep
+# three-quarter angle) read "2 corners"; re-judged under /6 it FAILs on the camera by name.
+FIDELITY_CHECK_VERSION = "fidelity-checks/6"
 # LIFESTYLE-REGION-ROUTE (19i31): which judge locates a lifestyle frame's product region.
 # "lifestyle-region/1" asked the identity adapters' `image_vision`-only judge, which production
 # (openai-vision activated, Anthropic vision not) never answers: every generated non-anchor
