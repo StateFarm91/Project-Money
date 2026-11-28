@@ -1440,7 +1440,11 @@ REJUDGED_CHECKS = ("craft_texture", ":wall_bands", ":palette", ":rim")
 # WRONG_CAMERA_VIEW when foreshortened) and its corners are counted on the rectified outline.
 # Production 2026-11-28 candidate 70 (housewarming-key-basket, a round vessel shot at a steep
 # three-quarter angle) read "2 corners"; re-judged under /6 it FAILs on the camera by name.
-FIDELITY_CHECK_VERSION = "fidelity-checks/6"
+# SIDEVIEW-BANDS: "/7" (cut as "/5"; renumbered at the 19i38 integration after /5 and /6). A vessel's side view sets aside the base edge the CIR places below the
+# wall (base colour != first wall band) and, when the inside above the near-wall cut is the
+# top band's colour, compares the other bands' shares with each other. Production candidate 69
+# (housewarming-key-basket@0.1.0) read ['cream', 'pine', ..., 'cream']; it reads the CIR's 9.
+FIDELITY_CHECK_VERSION = "fidelity-checks/7"
 # LIFESTYLE-REGION-ROUTE (19i31): which judge locates a lifestyle frame's product region.
 # "lifestyle-region/1" asked the identity adapters' `image_vision`-only judge, which production
 # (openai-vision activated, Anthropic vision not) never answers: every generated non-anchor
