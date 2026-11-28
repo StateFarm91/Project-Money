@@ -23,6 +23,23 @@ deployed); 6 are not; 2 name no resolvable branch.
 
 ---
 
+## OWNER-CARD-REVERIFY — 2026-11-28 (19i36 integration, NOT deployed)
+
+Production readback 17:58Z (19i35, as reported by the release coordinator; rows not read here):
+hexagon-coaster-set@1.2.1 and its ~gallery are blocked at `owner_card`, exhausted, every not-ready
+frame UNKNOWN on motif_fidelity / realism / anatomy / identity / outfit (the unfunded-vision bug);
+redrive_eligibility kind none, final_block. No redrive owned an owner-card block, so routed vision,
+fidelity-checks/5 and the Anthropic activation would never re-read frames 62-66: stranded.
+- `image_production` kind `owner_card_reverify`: an owner-card block listing only UNKNOWN frames (no
+  FAIL) is restarted once per (verify_redrive_version, vision-judges version, VISION_ADAPTER_ROUTE,
+  the vendor the routed judge uses now) at `verification` with reverify: stored frames are judged
+  again; a FAIL (e.g. WRONG_SIDE_COUNT) routes to repair, a PASS to the gallery. It waits while no
+  vision route is usable or the route has no headroom. Attempts, calls, spend and MAX_RESTARTS
+  carry over; nothing is reset. Tests: tests/test_owner_card_reverify.py (5).
+- UNVERIFIED: that the production rows match the reason shape reproduced in the test.
+
+---
+
 ## ENG-COASTER-SIDES — 2026-11-28 (branch eng/coaster-sides from e0603dc3b, NOT merged, NOT deployed)
 
 Production 2026-11-26 (as reported in the lane brief; production rows and pixels NOT read here):

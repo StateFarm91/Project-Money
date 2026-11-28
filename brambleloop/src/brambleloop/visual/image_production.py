@@ -3581,6 +3581,82 @@ def _sweep_verify_reverify(db, key: str, stages: dict, *, follow, restarted: lis
          **{k: out[k] for k in ("epoch", "resume_at", "reverify", "why") if k in out}})
 
 
+# OWNER-CARD-REVERIFY (19i36). Production readback 2026-11-28T17:58Z (19i35 live):
+# hexagon-coaster-set@1.2.1 and its ~gallery are blocked at `owner_card`, exhausted, every
+# not-ready frame "UNKNOWN (failed [], unknown ['motif_fidelity', 'realism', 'anatomy',
+# 'identity', 'outfit'])" -- the vision questions the unfunded judges never answered (the
+# adapters were gated on Anthropic `image_vision` alone; VISION-GATE-ROUTE). `_redrive_kind`
+# read the stage as "none" (final_block), so no later fix -- routed vision, fidelity-checks/5,
+# an Anthropic activation -- would ever re-read those frames: stranded for good.
+# Such a run (only UNKNOWNs, no FAILed frame) is restarted ONCE per (verify version, vision
+# judges version, adapter route, the vendor the routed judge would use now) at `verification`
+# with `reverify`: the stored frames are judged again by the judges usable now; a FAIL then
+# routes to repair and a PASS to the gallery, under the run's own caps. Nothing is reset:
+# attempts, generation calls, spend and MAX_RESTARTS carry over. With no usable vision route it
+# waits (a re-read would be UNKNOWN again), and the vision route's daily headroom binds.
+OWNER_CARD_REVERIFY_BY = "owner_card_vision_reverify"
+VISION_ADAPTER_ROUTE = "vision-adapters/2"   # /2: VISION-GATE-ROUTE routed adapters (19i35-36)
+_UNKNOWN_ROLE_RE = re.compile(r"(?:^|; )[a-z_]+: UNKNOWN \(failed \[\], unknown \[")
+
+
+def owner_card_unknown_block(reason) -> bool:
+    """An owner-card block whose listed frames are only UNKNOWN (no frame FAILed)."""
+    r = str(reason or "")
+    return bool(_UNKNOWN_ROLE_RE.search(r)) and ": FAIL (" not in r
+
+
+def _owner_card_reverify_prefix() -> str:
+    from .vision_judges import VERSION as VJ_VERSION
+
+    return f"{verify_redrive_version()}|{VJ_VERSION}|{VISION_ADAPTER_ROUTE}|route:"
+
+
+def owner_card_reverify_version(vendor: str | None) -> str:
+    """The owner-card re-verify's once-per key, for the vendor the routed judge uses now."""
+    return _owner_card_reverify_prefix() + str(vendor or "none")
+
+
+def _owner_card_reverified(stages: dict, version: str, *, prefix: bool = False) -> bool:
+    history = (stages.get(RESTART_KEY) or {}).get("history") or []
+    return any(isinstance(h, dict) and h.get("by") == OWNER_CARD_REVERIFY_BY
+               and (str(h.get("verify_version") or "").startswith(version) if prefix
+                    else h.get("verify_version") == version) for h in history)
+
+
+def _owner_card_reverify_candidate(db, key: str, reason: str) -> bool:
+    if "#" in key or not owner_card_unknown_block(reason):
+        return False
+    return (get_run(db, key) or {}).get("stage") == "owner_card"
+
+
+def _sweep_owner_card_reverify(db, key: str, stages: dict, *, follow, restarted: list,
+                               waiting: list, refused: list) -> None:
+    vendor, _model = _vision_route_read(db)
+    if vendor is None:
+        waiting.append({"run_key": key, "kind": "owner_card_reverify",
+                        "why": "no vision route is usable; re-verifying the stored frames "
+                               "would read UNKNOWN again"})
+        return
+    version = owner_card_reverify_version(vendor)
+    if _owner_card_reverified(stages, version):
+        refused.append({"run_key": key, "kind": "owner_card_reverify",
+                        "why": f"already re-verified under {version}"})
+        return
+    ok, why = _vision_headroom(db, SP.CAMPAIGN_MIN_FRAMES)
+    if not ok:
+        waiting.append({"run_key": key, "kind": "owner_card_reverify", "why": why})
+        return
+    try:
+        out = restart(db, key, follow=follow, by=OWNER_CARD_REVERIFY_BY,
+                      reason=f"owner-card UNKNOWN frames re-verified under {version}",
+                      record={"verify_version": version})
+    except Exception as exc:  # noqa: BLE001 - restart rolled back; stays blocked
+        out = {"restarted": False, "why": f"restart not enqueued ({type(exc).__name__})"}
+    (restarted if out.get("restarted") else refused).append(
+        {"run_key": key, "kind": "owner_card_reverify",
+         **{k: out[k] for k in ("epoch", "resume_at", "reverify", "why") if k in out}})
+
+
 # A budget stop whose only cause is the provider's DAILY ceiling is a window, not a verdict:
 # nothing was billed (the gate refused before sending) and the ceiling resets at the next UTC
 # day. Every other budget stop (the per-gallery cap, a monthly ceiling, a reservation) stays
@@ -3800,6 +3876,10 @@ def redrive_capability_blocked(db, *, follow) -> dict:
         if gate is None and _verify_redrive_candidate(db, key, reason):
             _sweep_verify_reverify(db, key, stages, follow=follow, restarted=restarted,
                                    waiting=waiting, refused=refused)
+            continue
+        if gate is None and _owner_card_reverify_candidate(db, key, reason):
+            _sweep_owner_card_reverify(db, key, stages, follow=follow, restarted=restarted,
+                                       waiting=waiting, refused=refused)
             continue
         if gate is None and _method_redrive_candidate(db, key, reason, stages):
             _sweep_method_redrive(db, key, follow=follow, method=method,
@@ -4040,7 +4120,8 @@ def _midnight_after(day) -> datetime:
 # `continue`). `refused` is a fixed vocabulary, never free text.
 REDRIVE_KINDS = ("stale_references", "provider_transient", "daily_ceiling_reset",
                  "fidelity_unknown", "fidelity_rejudge", "method_redrive", "capability_gate",
-                 "verification_reverify", "spend_plan_raised", "none")
+                 "verification_reverify", "spend_plan_raised", "owner_card_reverify",
+                 "none")
 REDRIVE_REFUSALS = ("max_restarts", "experiment_one_shot", "already_redriven",
                     "refusal_held", "already_judged_now", "hourly_backoff",
                     "waiting_daily_reset", "seen_by_sweep", "no_frame_to_reread",
@@ -4068,6 +4149,8 @@ def _redrive_kind(reason: str, stage: str) -> str:
         return "method_redrive"
     if stage == "verification" and structural_verification_block(reason):
         return "verification_reverify"
+    if stage == "owner_card" and owner_card_unknown_block(reason):
+        return "owner_card_reverify"
     return "none"
 
 
@@ -4161,6 +4244,13 @@ def _redrive_verdict(session, r, since, now: datetime, memo: dict) -> dict:
         had, still = _structural_roles_in(session, key)
         if still or not had:
             return no("structural_reference")
+        return yes(kind, now.isoformat())
+    if kind == "owner_card_reverify":
+        # OWNER-CARD-REVERIFY: once per vision key. Rows only: a re-verify under the current
+        # versions for any vendor reads already_redriven here; the sweep, which reads the route,
+        # still re-drives once more when the vendor the routed judge uses has changed.
+        if _owner_card_reverified(stages, _owner_card_reverify_prefix(), prefix=True):
+            return no("already_redriven")
         return yes(kind, now.isoformat())
     first = None
     if r.stage == "fidelity_gate" and fidelity_unknown_block(reason):
