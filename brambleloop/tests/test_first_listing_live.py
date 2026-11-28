@@ -101,15 +101,19 @@ def test_idle_reservations_return_and_the_waiting_release_is_admitted():
         _run(db, "spending", state=SPL.GALLERY, reservation="held", reserved=CAP)
         imgs.runs["spending"] = {"state": IP.SALE_WAITING, "spent_cad": 1.41,
                                  "generation_calls": 10}
-        waiting = _run(db, "waiting", state=SPL.AWAITING_ADMISSION)
+        # Uncontended (nobody waits on the budget): nothing is given back.
+        assert SPL.sweep(db, follow=lambda i, k: k)["reservations_returned"] == []
         assert _reserved(db) == 17 * CAP
+        waiting = _run(db, "waiting", state=SPL.AWAITING_ADMISSION)
         got = SPL.try_admit(db, waiting)
         assert got["admitted"] is False and got["blocker"] == "budget_ceiling", got
+        SPL._update(db, waiting, blocker=got["blocker"], detail=got["why"])
 
         followed = []
         out = SPL.sweep(db, follow=lambda inputs, key: followed.append(key) or key)
         assert len(out["reservations_returned"]) == 16, out
         assert _reserved(db) == CAP          # only the release that spent still holds one
+        assert len(parked) == 16
         for slug in parked:
             r = SPL.get(db, slug, "1.0.0", "r" * 64)
             assert r["state"] == SPL.AWAITING_PRE_IMAGE and r["reservation"] == "released", r
@@ -170,6 +174,8 @@ def test_unreadable_image_state_never_frees_a_reservation():
     IP.get_run = boom
     try:
         _run(db, "x", state=SPL.GALLERY, reservation="held", reserved=CAP)
+        w = _run(db, "w", state=SPL.AWAITING_ADMISSION)
+        SPL._update(db, w, blocker="budget_ceiling", detail="contended")
         assert SPL.sweep(db, follow=lambda i, k: k)["reservations_returned"] == []
         assert _reserved(db) == CAP
     finally:

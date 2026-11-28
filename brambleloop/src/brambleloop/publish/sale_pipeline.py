@@ -846,7 +846,19 @@ def _return_idle_reservations(db, rows: list[dict]) -> list[dict]:
     by the for-sale admission. Its reservation returns to the month (D-OWNER-SPEND-ORDER: a
     parked product gives its reservation back) and it waits at AWAITING_PRE_IMAGE with the
     admission's reason; the hourly sweep re-asks admission, which reserves again only once
-    the package admits it. A run that has spent anything keeps its reservation."""
+    the package admits it. A run that has spent anything keeps its reservation.
+
+    Only while the budget is contended -- some release is waiting at admission on the month
+    ceiling or the admission queue. Uncontended, a parked run keeps its reservation, so the
+    package admitting it later resumes the run at once instead of an hour later."""
+    from sqlalchemy import select
+
+    with db.session() as s:
+        contended = s.scalar(select(SalePipelineRun.id).where(
+            SalePipelineRun.state == AWAITING_ADMISSION,
+            SalePipelineRun.blocker.in_(("budget_ceiling", "admission_queue"))).limit(1))
+    if contended is None:
+        return []
     out = []
     for run in rows:
         if run["state"] != GALLERY or run["reservation"] != "held":
