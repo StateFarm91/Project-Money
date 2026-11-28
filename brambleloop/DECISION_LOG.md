@@ -5137,3 +5137,14 @@ How it is recorded:
 The Anthropic vision probe (`ops.capability_probes`, 6-hourly, reuse rule in `vision_probe_if_due`) then decides whether the `image_vision` gate opens. A key alone never opens it.
 
 Tests: `tests/test_owner_photo_vision.py` (5). `test_owner_directive_approve_all` and `test_b19_security_directive` now scope their "never renewed" assertions to the original directive's triples.
+
+## D-OWNER-DEPLOY-19i36 — 2026-11-28
+
+Batch 19i36 (integration 70214b23b) is deployed. It contains:
+- VISION-GATE-ROUTE: the adapters and the OpenAI judge use the vision route actually in force, and the capability probe gets a reuse rule;
+- VISION-UNKNOWNS (fidelity-checks/5): the OpenAI judge, re-dyed stripe region_palette and uneven-light coaster:palette;
+- D-OWNER-PHOTO-VISION: the anthropic-vision directive activation the owner approved in chat, at CA$2/day and CA$10/month;
+- the single paid identity call per vendor;
+- OWNER-CARD-REVERIFY: owner-card blocks that list only UNKNOWN frames are re-judged once per usable vision route.
+
+Authority: the owner's directive of 2026-11-28. The targeted suites pass: 651, plus 179 in the redrive and record set. SHADOW remains until a recorded full-suite run on the deployed tree exists.
