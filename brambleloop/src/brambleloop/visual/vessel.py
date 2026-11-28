@@ -81,6 +81,16 @@ TEXTURE_MIN_SD = 4.0        # L* standard deviation over that window that reads 
 # EXTREME_TOL of the width from its robust extreme. The steep-run reading alone trimmed the
 # owner master's corners to 53 and 232 of ~385 rows (stitch notches broke the slope window).
 EXTREME_TOL = 0.025
+# SIDEVIEW-BANDS (production candidate 69, housewarming-key-basket@0.1.0 side view): below the
+# wall the silhouette shows the base's outer edge (its last rounds turn up on a both-loops
+# base) and a few pixels of contact shadow. The CIR says where the wall starts (the rounds that
+# repeat the final count) and what colour the base's last round is. When that colour differs
+# from the first wall band, a bottom run of the base colour no taller than BASE_EDGE_MAX_ROWS
+# wall rows -- with any slivers under half a wall row beneath it -- is the base edge and is set
+# aside before the wall is read. A taller run, or one not followed by the first wall band, is
+# read as wall as before (so a wrong first band still FAILs).
+BASE_EDGE_MAX_ROWS = 1.5
+SLIVER_ROWS = 0.5
 OPENING_MIN = 0.15          # centre taller than the sides by more than this: an opening shows
                             # (eye-level perspective makes the near face up to ~10 % taller)
 
@@ -110,6 +120,10 @@ class VesselModel:
     # rim is a fraction of either, so a band's share of the wall is its height, not its round
     # count. Empty when the rounds could not be resolved (shares then fall back to counts).
     wall_heights_cm: list[float] = field(default_factory=list)
+    # SIDEVIEW-BANDS: the colour of the base's last (outer) round, from the CIR. Where it
+    # differs from the first wall band, the base edge seen below the wall is the base, not a
+    # wall band (`_base_edge_px`). "" when unknown: nothing is then set aside.
+    base_colour: str = ""
 
     @property
     def wall_shares(self) -> list[float]:
@@ -161,10 +175,13 @@ def vessel_models(cir) -> list[VesselModel]:
                 bands.append(c)
                 sizes.append(1)
                 band_h.append(heights[i] if heights else 0.0)
+        base_rows = comp.rows[:-wall_n]
         out.append(VesselModel(comp.name, twin.sides, bands, sizes, colours[-1],
                                len(counts) - wall_n, wall_n, dict(cir.colors),
                                wall_heights_cm=[round(h, 4) for h in band_h] if heights
-                               else []))
+                               else [],
+                               base_colour=(getattr(base_rows[-1], "color", None) or "")
+                               if base_rows else ""))
     return out
 
 
@@ -577,7 +594,14 @@ def verify_side(data: bytes, model: VesselModel) -> list[dict]:
     if mask is None:
         return [F._check(f"{name}:wall_bands", F.UNKNOWN, why, code="UNVERIFIABLE_COUNT")]
     full_mask, rgb = mask, F._load(data)
-    view = near_wall(mask, textured=why == TEXTURE_SEPARATED)
+    textured = why == TEXTURE_SEPARATED
+    view = near_wall(mask, textured=textured)
+    base_edge = _base_edge_px(full_mask, rgb, view, model)
+    if base_edge["px"]:
+        full_mask = full_mask.copy()
+        full_mask[view["bottom"] - base_edge["px"] + 1:, :] = False
+        mask = full_mask
+        view = near_wall(mask, textured=textured)
     interior = None
     if view["opening"]:
         lab_full, _light = illumination_corrected(rgb, full_mask, model.palette)
@@ -591,7 +615,7 @@ def verify_side(data: bytes, model: VesselModel) -> list[dict]:
         if above.any():
             interior = [r[0] for r in _bands(above, lab, model.palette,
                                              model.wall_total_rows)[0]]
-    light = {**light, "view": {**view, "interior_bands": interior}}
+    light = {**light, "view": {**view, "interior_bands": interior, "base_edge": base_edge}}
     if height / max(model.wall_total_rows, 1) < MIN_PX_PER_ROW:
         return [F._check(f"{name}:wall_bands", F.UNKNOWN,
                          f"{height} px for {model.wall_total_rows} wall rows",
@@ -621,13 +645,28 @@ def verify_side(data: bytes, model: VesselModel) -> list[dict]:
     if seen == expected:
         shares = [r[1] / height for r in runs]
         want = list(model.wall_shares)
+        # SIDEVIEW-BANDS: when the inside seen through the opening, right above the cut, is
+        # the top band's own colour, the cut is not a colour edge and the top band's height
+        # is not measured (its presence and colour are). The other bands are then compared
+        # with each other: shares over the bands below it, against the CIR's over the same.
+        top_open = bool(view["opening"] and interior and interior[0] == seen[-1]
+                        and len(runs) > 1)
+        if top_open:
+            below = sum(r[1] for r in runs[:-1])
+            wsum = sum(want[:-1])
+            shares = [r[1] / below for r in runs[:-1]]
+            want = [w / wsum for w in want[:-1]]
         worst_rel = max(abs(s - w) / w for s, w in zip(shares, want))
         out.append(F._check(f"{name}:wall_bands",
                             F.PASS if worst_rel <= SHARE_REL_MAX else F.FAIL,
                             f"bands {seen} bottom to top; worst share off by "
-                            f"{worst_rel:.0%}", code="WRONG_COLOUR_LAYOUT",
+                            f"{worst_rel:.0%}" + (" (top band's height not measurable: the "
+                                                  "inside above it is its colour)"
+                                                  if top_open else ""),
+                            code="WRONG_COLOUR_LAYOUT",
                             bands=seen, shares=[round(s, 3) for s in shares],
-                            expected_shares=[round(w, 3) for w in want]))
+                            expected_shares=[round(w, 3) for w in want],
+                            top_band_measured=not top_open))
     elif extra_top:
         out.append(F._check(f"{name}:wall_bands", F.PASS,
                             f"wall bands {expected} match below an extra top band",
@@ -643,6 +682,45 @@ def verify_side(data: bytes, model: VesselModel) -> list[dict]:
                          f"plain {model.rim_colour} rim; top-strip width {bulge:.3f}x the wall's"),
                         code="INVENTED_EDGING", rim_width_ratio=round(bulge, 3)))
     return out
+
+
+def _base_edge_px(mask: np.ndarray, rgb: np.ndarray, view: dict, model: VesselModel) -> dict:
+    """How many pixel rows at the bottom of the silhouette are the base edge (SIDEVIEW-BANDS),
+    read against the CIR: {"px", "runs", "why"}. 0 when the CIR's base colour is unknown or
+    is the first wall band's, or when the bottom does not look like a base edge."""
+    out = {"px": 0, "runs": [], "why": ""}
+    base, first = model.base_colour, (model.wall_bands or [""])[0]
+    if not base or base == first or base not in model.palette:
+        out["why"] = "the CIR's base edge cannot be told from the first wall band"
+        return out
+    side = float(view.get("side_px") or 0.0)
+    if side <= 0:
+        out["why"] = "no wall height to size a row"
+        return out
+    row_px = side / max(model.wall_total_rows, 1)
+    lab, _light = illumination_corrected(rgb, mask, model.palette)
+    runs = _bands(mask, lab, model.palette, model.wall_total_rows)[0]
+    skipped, base_px = 0, 0
+    for i, (cid, n) in enumerate(runs):
+        if cid == first and n >= SLIVER_ROWS * row_px:
+            break
+        if n < SLIVER_ROWS * row_px:            # contact shadow / edge blending
+            skipped += n
+            continue
+        if cid == base and base_px == 0:        # one base-colour run: the base edge
+            base_px = n
+            skipped += n
+            continue
+        out["why"] = f"bottom run {cid!r} is neither the base edge nor the first wall band"
+        return {**out, "px": 0}
+    else:
+        return {**out, "why": "no first wall band found"}
+    if base_px == 0 or base_px > BASE_EDGE_MAX_ROWS * row_px:
+        return {**out, "why": (f"no base edge: base-colour run {base_px} px against "
+                               f"{BASE_EDGE_MAX_ROWS} x {row_px:.1f} px")}
+    return {"px": int(skipped), "runs": [[c, int(n)] for c, n in runs[:i]],
+            "why": f"base edge ({base}) {base_px} px and {skipped - base_px} px of slivers "
+                   f"below the first wall band ({first})"}
 
 
 def _near_mask(mask: np.ndarray, lab: np.ndarray, view: dict, model: VesselModel):

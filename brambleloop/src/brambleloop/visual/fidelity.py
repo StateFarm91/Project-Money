@@ -1347,7 +1347,11 @@ REJUDGED_CHECKS = ("craft_texture", ":wall_bands", ":palette", ":rim")
 # anchor and every derivative frame. Production 2026-11-26: hexagon-coaster-set@1.2.1's
 # derivative frames 62-66 show octagons and parked UNKNOWN; re-judged once under /4 they FAIL
 # by name (WRONG_SIDE_COUNT) and route to a targeted repair.
-FIDELITY_CHECK_VERSION = "fidelity-checks/4"
+# SIDEVIEW-BANDS: "/5". A vessel's side view sets aside the base edge the CIR places below the
+# wall (base colour != first wall band) and, when the inside above the near-wall cut is the
+# top band's colour, compares the other bands' shares with each other. Production candidate 69
+# (housewarming-key-basket@0.1.0) read ['cream', 'pine', ..., 'cream']; it reads the CIR's 9.
+FIDELITY_CHECK_VERSION = "fidelity-checks/5"
 # LIFESTYLE-REGION-ROUTE (19i31): which judge locates a lifestyle frame's product region.
 # "lifestyle-region/1" asked the identity adapters' `image_vision`-only judge, which production
 # (openai-vision activated, Anthropic vision not) never answers: every generated non-anchor
