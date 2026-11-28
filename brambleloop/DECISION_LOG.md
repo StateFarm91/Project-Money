@@ -5174,3 +5174,13 @@ Batch 19i36 (integration 70214b23b) is deployed. It contains:
 - OWNER-CARD-REVERIFY: owner-card blocks that list only UNKNOWN frames are re-judged once per usable vision route.
 
 Authority: the owner's directive of 2026-11-28. The targeted suites pass: 651, plus 179 in the redrive and record set. SHADOW remains until a recorded full-suite run on the deployed tree exists.
+
+## D-OWNER-DEPLOY-19i37 — 2026-11-28
+
+Batch 19i37 (integration 1645da15c) is deployed. It contains:
+- TOPVIEW-FIX (fidelity-checks/6, WRONG_CAMERA_VIEW, manual_method/2, the no-PDF manual fallback);
+- P0-GAPS (receipt orders count as real provenance, Gate E company-wide halt, refusal of an upward move on a forced-SHADOW build, a cadence completeness test);
+- OWN-LEARNING (lessons from our own judged frames, repairs and pattern outcomes);
+- P0-PIPELINE-2 (stopped gaps re-judged under today's promotion verdict).
+
+Authority: the owner's directive of 2026-11-28 ("Hurry"). The targeted suites pass. SHADOW remains until a recorded full-suite run on the deployed tree exists.
