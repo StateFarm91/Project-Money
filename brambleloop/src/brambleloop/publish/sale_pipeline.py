@@ -783,6 +783,21 @@ def _admission(db, key, run, *, follow, start_images, store_root):
                 "why": reading["why"]}
     fam, core = classify(db, slug)
     ev = expected_value(db, slug, version, core=core)
+    if run["state"] in (AWAITING_PRE_IMAGE, AWAITING_ADMISSION) and \
+            run["reservation"] not in ("held", "consumed") and \
+            budget_contended(db, besides=key):
+        parked = parked_by_sale_admission(db, slug, version, release)
+        if parked is not None:
+            # ENG-FIRST-LISTING-2: while others wait on the budget, a release whose image run
+            # is already parked, unspent, by the for-sale admission (a non-image listing gate
+            # is not PASS) does not reserve the gallery cap again: that would hold budget
+            # nothing can spend and keep admissible releases at `budget_ceiling`. It waits
+            # here until the package admits it.
+            view = _update(db, key, state=AWAITING_PRE_IMAGE, stage="admission",
+                           blocker=SALE_ADMISSION_WAIT, detail=parked["why"][:2000],
+                           readiness=reading)
+            return {"state": AWAITING_PRE_IMAGE, "next": None, "blocker": view["blocker"],
+                    "why": parked["why"]}
     if run["state"] in (GALLERY, GALLERY_DONE, PDFS_BUILT, PDFS_CERTIFIED, ATTACHED, READY):
         _update(db, key, readiness=reading, family=fam, core=core, ev_score=ev)
         return {"state": run["state"], "next": None, "why": "already admitted"}
@@ -797,6 +812,79 @@ def _admission(db, key, run, *, follow, start_images, store_root):
     _update(db, key, evidence={"image_production": started})
     return {"state": GALLERY, "admitted": True, "image_production": started,
             "next": None, "note": "image production enqueues the gallery stage at its end"}
+
+
+SALE_ADMISSION_WAIT = "pre_image:listing_package"
+
+
+def parked_by_sale_admission(db, slug: str, version: str, release: str) -> dict | None:
+    """ENG-FIRST-LISTING-2: the for-sale admission's refusal when this release's image runs
+    are parked by it (`image_production.SALE_WAITING`) and have spent nothing; else None.
+
+    Such a run cannot spend until a non-image listing gate passes, so an admission
+    reservation held for it is budget nothing can use. Unreadable is None (the reservation
+    stands: unknown never frees budget it might need)."""
+    from ..visual import image_production as IP
+
+    try:
+        runs = [r for r in (IP.get_run(db, k) for k in _image_run_keys(slug, version, release))
+                if r is not None]
+        if not runs or any(r.get("state") != IP.SALE_WAITING for r in runs):
+            return None
+        if any(float(r.get("spent_cad") or 0.0) > 0 or int(r.get("generation_calls") or 0)
+               for r in runs):
+            return None
+        adm = IP.sale_admission(db, slug, version, release)
+    except Exception:  # noqa: BLE001
+        return None
+    if adm.get("admitted"):
+        return None
+    return {"why": f"image run parked by the for-sale admission: {adm.get('why')}"[:2000]}
+
+
+def budget_contended(db, *, besides: str | None = None) -> bool:
+    """Some release (other than `besides`) waits at admission on the month ceiling or the
+    admission queue. Unreadable reads contended (the stricter reading for reservations)."""
+    from sqlalchemy import select
+
+    try:
+        with db.session() as s:
+            q = select(SalePipelineRun.id).where(
+                SalePipelineRun.state == AWAITING_ADMISSION,
+                SalePipelineRun.blocker.in_(("budget_ceiling", "admission_queue")))
+            if besides:
+                q = q.where(SalePipelineRun.run_key != besides)
+            return s.scalar(q.limit(1)) is not None
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _return_idle_reservations(db, rows: list[dict]) -> list[dict]:
+    """ENG-FIRST-LISTING-2 (production 19i35: CA$56 reserved, 9 releases at budget_ceiling):
+    give back the admission reservation of a release whose image runs are parked, unspent,
+    by the for-sale admission. Its reservation returns to the month (D-OWNER-SPEND-ORDER: a
+    parked product gives its reservation back) and it waits at AWAITING_PRE_IMAGE with the
+    admission's reason; the hourly sweep re-asks admission, which reserves again only once
+    the package admits it. A run that has spent anything keeps its reservation.
+
+    Only while the budget is contended -- some release is waiting at admission on the month
+    ceiling or the admission queue. Uncontended, a parked run keeps its reservation, so the
+    package admitting it later resumes the run at once instead of an hour later."""
+    if not budget_contended(db):
+        return []
+    out = []
+    for run in rows:
+        if run["state"] != GALLERY or run["reservation"] != "held":
+            continue
+        parked = parked_by_sale_admission(db, run["slug"], run["version"], run["release"])
+        if parked is None:
+            continue
+        got = release_reservation(db, run["run_key"], to_state=AWAITING_PRE_IMAGE,
+                                  why=parked["why"])
+        _update(db, run["run_key"], blocker=SALE_ADMISSION_WAIT, detail=parked["why"])
+        out.append({"run_key": run["run_key"], "released_cad": run["reserved_cad"],
+                    "released": got.get("released")})
+    return out
 
 
 def _start_images_default(follow):
@@ -1397,6 +1485,10 @@ def sweep(db, *, follow, now: datetime | None = None, incident=None) -> dict:
     with db.session() as s:
         rows = [_view(r) for r in s.scalars(select(SalePipelineRun).where(
             SalePipelineRun.state.in_(tuple(STALL_AFTER))))]
+    returned = _return_idle_reservations(db, rows)
+    if returned:
+        keys = {r["run_key"] for r in returned}
+        rows = [r for r in rows if r["run_key"] not in keys]
     evidence_redriven = _evidence_redrives(db, rows, follow=follow, hour=hour)
     redriven += len(evidence_redriven)
     for run in rows:
@@ -1423,7 +1515,8 @@ def sweep(db, *, follow, now: datetime | None = None, incident=None) -> dict:
             redriven += 1
     return {"admission_asked": admitted, "redriven": redriven, "stalled": len(incidents),
             "incidents": incidents[:30], "evidence_redriven": evidence_redriven[:30],
-            "work_done": bool(admitted or redriven or incidents)}
+            "reservations_returned": returned[:30],
+            "work_done": bool(admitted or redriven or incidents or returned)}
 
 
 def _evidence_redrives(db, rows: list[dict], *, follow, hour: str) -> list[dict]:

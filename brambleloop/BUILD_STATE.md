@@ -138,6 +138,24 @@ radar `selection_unpromotable` (78 pool, 18 drafted, 0 promotable).
 
 ---
 
+## FIRST-LISTING-2 — 2026-11-28 (branch eng/first-listing-2 from 91a14f6cc / 19i35, NOT merged, NOT deployed)
+
+Production 19i35 readback 17:58Z / 18:35Z (research/FIRST-LISTING-PATH.md section 5):
+- search FAIL and certification FAIL (hexagon, key basket) both come from no certified gallery
+  (hero frame 1 not exportable; competitive_standard gallery_images 0 of binding 7). They clear
+  with the gallery, not with the chain-10 rebuild. Hexagon gallery: owner_card:identity:exhausted
+  (image lane).
+- "[owner-only: see /cc/]" global halt = boot guard `release.unproven_build`, redacted by the
+  incident-signature scrub. Engineering resolves it with a release-recorded deploy. Now reported
+  as `boot_guard_unproven_build` (GLOBAL_HALT_CODES); the scrub is unchanged.
+- budget_ceiling x9 = company CA$100/month in sale_pipeline.try_admit, locked by CA$56 held for
+  10 releases whose FLUX runs are parked unspent by the for-sale admission. While the budget is
+  contended (a release waits on budget_ceiling or the admission queue) the sweep now returns
+  those reservations (AWAITING_PRE_IMAGE `pre_image:listing_package`) and admission re-reserves
+  only once the package admits. No cap changed. tests/test_first_listing_live.py.
+
+---
+
 ## ENG-COASTER-SIDES — 2026-11-28 (branch eng/coaster-sides from e0603dc3b, NOT merged, NOT deployed)
 
 Production 2026-11-26 (as reported in the lane brief; production rows and pixels NOT read here):
