@@ -1040,6 +1040,49 @@ def make_router(db) -> APIRouter:
                     detail={"action": "paid_provider.revoke", **out})
         return ok(out)
 
+    # ---- owner phase control (ENG-PHASE-BUTTON) ------------------------------------------
+    # SHADOW -> staging -> limited_production from the owner's phone: owner session plus a
+    # FRESH step-up for both the preview and the press. The press records exactly one step
+    # through core.phase.record_transition (unchanged: chain, one step, cited evidence, boot
+    # guard, readiness at transition time), then spends the step-up so the next step needs
+    # its own. Nothing else in the company calls `phase_control.press`. Railway variables are
+    # never written here; the response says which to set by hand.
+
+    @router.get("/phase/preview")
+    async def phase_preview(request: Request):
+        from . import phase_control
+
+        auth.require_stepup(db, request, phase_control.STEP_UP_ACTION)
+        return ok(await run_in_threadpool(phase_control.preview, db))
+
+    @router.post("/phase/transition")
+    async def phase_transition(request: Request):
+        from . import phase_control
+
+        body = await body_of(request)
+        auth.require_stepup(db, request, phase_control.STEP_UP_ACTION)
+        pid = auth.current_public_id(request)
+        try:
+            out = await run_in_threadpool(lambda: phase_control.press(
+                db, to=body.get("to"), reason=body.get("reason"), actor=actor(request),
+                session_public_id=pid))
+        except phase_control.PhaseControlRefused as exc:
+            # A refusal does not spend the step-up: nothing was recorded.
+            refused = auth.refuse(db, request, 409, "REFUSED_BY_AUTHORITY", str(exc)[:1500],
+                                  kind="action", session_public_id=pid,
+                                  detail={"action": phase_control.STEP_UP_ACTION,
+                                          "to": str(body.get("to") or "")[:40],
+                                          "failing": exc.failing[:40]})
+            return JSONResponse({"error": refused.message, "code": refused.code,
+                                 "failing": exc.failing[:40]}, status_code=409,
+                                headers={"Cache-Control": "no-store"})
+        auth.consume_stepup(db, pid)
+        auth.record(db, kind="action", outcome="ok", request=request, session_public_id=pid,
+                    detail={"action": phase_control.STEP_UP_ACTION,
+                            **{k: out.get(k) for k in ("transition_id", "from", "to",
+                                                       "direction", "audit_id")}})
+        return ok({**out, "stepup_valid_until": None})
+
     @router.get("/experiments/runs/{run_id}/card")
     def experiments_card(run_id: int, request: Request):
         from ...experiments import controlled

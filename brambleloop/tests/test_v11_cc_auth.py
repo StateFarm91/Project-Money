@@ -108,7 +108,8 @@ def test_route_enumeration_covers_the_contract():
     for want in (("POST", "/api/cc/actions/{action}"), ("POST", "/api/cc/emergency/pause"),
                  ("POST", "/api/cc/emergency/kill"), ("POST", "/api/cc/emergency/resume"),
                  ("POST", "/api/cc/ask"), ("GET", "/api/cc/home"), ("GET", "/api/cc/money"),
-                 ("POST", "/api/cc/auth/login"), ("GET", "/api/cc/auth/status")):
+                 ("POST", "/api/cc/auth/login"), ("GET", "/api/cc/auth/status"),
+                 ("GET", "/api/cc/phase/preview"), ("POST", "/api/cc/phase/transition")):
         assert want in routes, want
 
 

@@ -5214,3 +5214,18 @@ Authority: the owner's directives of 2026-11-28 and 29 ("Hurry", "Better be done
 Batch 19i40 is a test-only fix on top of 19i39. test_image_ad's VesselBFL stub chose the view from the diagram-led prompt's words, so it never recognised manual_method/2's camera text. It now reads manual_method.CAMERA.
 
 It is deployed so that the release record runs on the deployed tree. There is no production code change.
+
+## ENG-PHASE-BUTTON — 2026-11-29
+
+- **D-PHASE-BUTTON.** The owner moves the phase from the Command Center (`#/phase`): owner session
+  plus a fresh step-up for the preview and the press; one step per press, the step-up spent on
+  success. The press goes through the unchanged `core.phase.record_transition` with the server's
+  operator credential (as the kill switch already does) and auto-cites the newest passing, recent,
+  non-synthetic `launch.assessed` / `launch.rollback_rehearsed` rows. Nothing but the route calls
+  `phase_control.press`; no job, cadence, approval card or agent can. Railway variables are never
+  written by code: the page names `BRAMBLELOOP_PHASE` (and `BRAMBLELOOP_PUBLISH_AUTHORISED=1`
+  from limited_production) as the owner's remaining manual step.
+- **D-PWA-BUDGET-410.** The PWA static budget moves from 400 KB to 410 KB. The bundle was at
+  399,650 bytes (350 bytes headroom after earlier lossless icon re-encodes and comment trims), and
+  the phase view is ~5 KB. Trimming more documentation to fit an owner control is the wrong trade;
+  the budget remains a ratchet that moves only with a written reason.

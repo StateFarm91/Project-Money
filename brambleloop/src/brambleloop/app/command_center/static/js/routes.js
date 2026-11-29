@@ -22,6 +22,7 @@ export const TABS = [
   { id: "notifications", label: "Notifications", icon: "notifications", hint: "Alerts waiting for you" },
   { id: "timeline", label: "Timeline", icon: "timeline", hint: "What happened, in order" },
   { id: "ask", label: "Ask Company", icon: "ask", hint: "Ask a question, get sourced answers" },
+  { id: "phase", label: "Company phase", icon: "shield", hint: "Move out of shadow one step at a time (step-up)" },
   { id: "account", label: "Account", icon: "account", hint: "Devices, sign-in, budgets and authority" },
 ];
 

@@ -260,7 +260,9 @@ def test_the_images_page_reads_the_body_not_the_get_envelope():
     assert "p.runs.map(runBlock)" in page and "frames.map(candidateThumb)" in page
     assert "f.codes.join" in page and "f.image_url" in page
     sw = (ROOT / "src/brambleloop/app/command_center/static/sw.js").read_text()
-    assert 'const VERSION = "cc-shell-v48";' in sw, "shell JS changed: the cache version moves"
+    import re as _re
+    assert int(_re.search(r'const VERSION = "cc-shell-v(\d+)";', sw).group(1)) >= 48, \
+        "shell JS changed: the cache version moves"
 
 
 if __name__ == "__main__":

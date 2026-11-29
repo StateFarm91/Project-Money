@@ -54,7 +54,7 @@ export async function render({ rerender }) {
   return h("div", { class: "stack" }, backLink("#/account", "Account"), ...pageMeta(result, d),
     card({ title: "Company phase", actions: statusPill(phase ? "INFO" : "UNKNOWN", phase ? String(phase).toUpperCase() : "UNKNOWN") },
       h("p", { class: "card-meta" }, freshness(d.as_of || null)),
-      h("p", { class: "muted" }, "Moving the phase up is never done here; it stays on the evidence-bound owner phase route."),
+      h("p", { class: "muted" }, "Moving the phase up is never done here: use ", h("a", { href: "#/phase" }, "Company phase"), " (one step at a time, behind step-up and the readiness verdict)."),
       kill),
     card({ title: "Publishing & spend", cls: "card-danger" }, h("p", { class: "card-meta" }, freshness(d.as_of || null)),
       control({ label: "Publishing", detail: pub.live_grants && pub.live_grants.length ? `${pub.live_grants.length} live grant(s) will be revoked` : "No live grants", paused: !!pub.paused, scope: "publishing", stale, rerender }),

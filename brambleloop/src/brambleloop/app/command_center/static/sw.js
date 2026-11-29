@@ -8,7 +8,7 @@
 // never intercepted. Cross-origin requests are never intercepted.
 // Bump VERSION whenever a SHELL file changes or two shells merge; the per-version history is
 // in `git log -p -- sw.js`.
-const VERSION = "cc-shell-v48";
+const VERSION = "cc-shell-v49";
 const SHELL = [
   "./",
   "index.html",
@@ -45,6 +45,7 @@ const SHELL = [
   "js/views/ask.js",
   "js/views/drill.js",
   "js/views/emergency.js",
+  "js/views/phase.js",
   "js/views/home.js",
   "js/views/images.js",
   "js/views/laura.js",

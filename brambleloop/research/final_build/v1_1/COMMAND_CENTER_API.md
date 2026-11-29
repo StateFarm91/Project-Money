@@ -211,6 +211,21 @@ Body `{"scope": "publishing|spend|department|company", "department"?, "reason"}`
 re-enables agents / unpauses spend scopes. Never moves the phase up (that stays on the
 existing evidence-bound `/api/owner/phase/transition` route).
 
+### `GET /api/cc/phase/preview` — **step-up required** (ENG-PHASE-BUTTON)
+The next step's readiness verdict evaluated now (`core.phase.live_readiness`), the newest
+passing recent `launch.assessed` / `launch.rollback_rehearsed` rows it would cite, the boot
+guard state, the `failing` list, and `railway.manual_steps` (the variables the owner must
+still set by hand). Records nothing.
+
+### `POST /api/cc/phase/transition` — **fresh step-up required, spent on success**
+Body `{"to": "<phase>", "reason": "..."}`. Upward: `to` must be the next phase above the
+recorded one; evidence refs are cited automatically; refused 409 `REFUSED_BY_AUTHORITY` with
+`failing` when not ready, on a boot-guard forced-shadow build, or with no passing evidence.
+Downward (rollback): a reason only. Records exactly one transition through the unchanged
+`core.phase.record_transition` plus a `cc.phase.transition` audit row naming the owner
+session. Never writes `BRAMBLELOOP_PHASE` / `BRAMBLELOOP_PUBLISH_AUTHORISED`; the response's
+`railway.manual_steps` names them.
+
 ## 5. Account & sessions (F-888)
 
 * `GET /api/cc/account/sessions` → `{"sessions": [{"session_id", "device_label",
