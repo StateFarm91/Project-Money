@@ -44,5 +44,15 @@ def test_a_held_row_is_diagnosed():
 
 
 if __name__ == "__main__":
-    test_a_held_row_is_diagnosed()
-    print("ok")
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    assert tests, "no tests collected"
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"OK   {t.__name__}")
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"FAIL {t.__name__} {exc!r}")
+    print(f"{len(tests) - failed}/{len(tests)} passing")
+    sys.exit(1 if failed else 0)
