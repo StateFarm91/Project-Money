@@ -71,8 +71,15 @@ class VesselBFL(E.StubBFL):
         if not str(target).startswith("https://delivery."):
             return self._real_urlopen(url, timeout=timeout, **kw)
         text = json.dumps(self.posts[-1]) if self.posts else ""
-        view = ("side" if "seen from the side" in text else
-                "top" if "seen from directly above" in text else None)
+        # The camera a request names: the diagram-led route's wording, or the manual method's
+        # own camera text (TOPVIEW-FIX, manual_method/2: a release without certified PDF pages
+        # keeps the manual method, whose side/top cameras are `manual_method.CAMERA`).
+        from brambleloop.creative import manual_method as MM
+
+        def says(view_):
+            return json.dumps(MM.CAMERA[view_])[1:-1][:60] in text
+        view = ("side" if "seen from the side" in text or says("side") else
+                "top" if "seen from directly above" in text or says("top") else None)
         self.views.append(view or "flat")
         if view is None:
             return super().urlopen(url, timeout=timeout, **kw)
