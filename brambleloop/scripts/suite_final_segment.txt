@@ -333,3 +333,4 @@ tests/test_toy_board.py
 tests/test_owner_card_readiness.py
 tests/test_vision_gate_route.py
 tests/test_first_listing_live.py
+tests/test_laura_identity_path.py
