@@ -5192,3 +5192,19 @@ Batch 19i38 (integration 9a657f9a6) is deployed. It adds SIDEVIEW-BANDS (fidelit
 The deploy freeze starts here. No further deploy until a full-suite release record on this tree exists, unless a production blocker requires one.
 
 Authority: the owner's directive of 2026-11-28. The targeted suites pass (232, plus 15).
+
+## D-OWNER-DEPLOY-19i39 — 2026-11-29
+
+Batch 19i39 (integration c98571970) is deployed. It breaks the 19i38 freeze once, for two reasons:
+- the 19i38 record could not pass, because of stale fixtures that expected two directive activations, and visual_factory_e2e a2;
+- production re-admission dead-lettered every re-admitted image run (GEN-STALL), and would have done so again as soon as the boot-guard halt cleared.
+
+It contains:
+- GEN-STALL: fresh job keys per re-admitted pass, and a route-aware continuation guard;
+- LAURA-IDENTITY-PATH: STALE-JUDGE-REVERIFY, plus D-OWNER-LAURA-REVIEW prepared and switched off;
+- FIRST-LISTING-2: unspent parked reservations are returned while the budget is contended, and the boot-guard halt is named in the readback;
+- fixture root fixes.
+
+The freeze resumes on this tree until a full-suite record exists.
+
+Authority: the owner's directives of 2026-11-28 and 29 ("Hurry", "Better be done p0 before December").
