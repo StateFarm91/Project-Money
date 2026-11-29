@@ -166,6 +166,7 @@ def test_1_the_eligible_hold_gallery_reaches_the_owner_card_and_raises_it_under_
     assert shas
     with _Ruled():
         st, gates = _laura_gates()
+        assert gates, "no Laura frames reached the gate matrix"
         for sha, g in gates.items():
             assert g["identity"]["status"] == "UNMEASURED", g["identity"]       # pending
             assert g["laura_publication"]["status"] == "UNMEASURED"
