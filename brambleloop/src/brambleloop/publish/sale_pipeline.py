@@ -657,6 +657,39 @@ def _held_reservations(s) -> float:
                           .where(SalePipelineRun.reservation == "held")) or 0.0)
 
 
+def _gallery_spend(db) -> dict[str, float]:
+    """19I44-RESERVATION-NET: CA$ each held release's paid gallery run has already spent, by
+    sale run key. That spend is in the month ledger already; counting the full reservation
+    as well counts it twice. Read before the admission lock (spend only grows, so an earlier
+    reading under-subtracts: the stricter side). Unreadable rows subtract nothing."""
+    from sqlalchemy import select
+
+    out: dict[str, float] = {}
+    try:
+        with db.session() as s:
+            rows = [(r.run_key, r.slug, r.version, r.release) for r in s.scalars(
+                select(SalePipelineRun).where(SalePipelineRun.reservation == "held"))]
+    except Exception:  # noqa: BLE001
+        return out
+    for key, slug, version, release in rows:
+        try:
+            run = image_run(db, slug, version, release)
+            out[key] = max(0.0, float((run or {}).get("spent_cad") or 0.0))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def _held_net(s, spend: dict[str, float]) -> float:
+    """Held reservations, each reduced by what its gallery has already spent (never below 0)."""
+    from sqlalchemy import select
+
+    total = 0.0
+    for r in s.scalars(select(SalePipelineRun).where(SalePipelineRun.reservation == "held")):
+        total += max(0.0, float(r.reserved_cad or 0.0) - float(spend.get(r.run_key, 0.0)))
+    return total
+
+
 def admission_queue(db) -> list[dict]:
     """Eligible releases waiting for admission, in admission order: core families first,
     then expected value, then age."""
@@ -676,6 +709,7 @@ def try_admit(db, key: str) -> dict:
     cap = _per_listing_cap()
     spent, ceiling, why = _month_budget(db)
     queue = admission_queue(db)
+    spend = _gallery_spend(db)
     with db.session() as s:
         r = _row(s, key, lock=True)
         if r.reservation in ("held", "consumed"):
@@ -684,7 +718,7 @@ def try_admit(db, key: str) -> dict:
                  (not q["core"], -(q["ev_score"] or 0.0)) < (not r.core, -(r.ev_score or 0.0))]
         if spent is None:
             return {"admitted": False, "blocker": "budget_ledger_unreadable", "why": why}
-        held = _held_reservations(s)
+        held = _held_net(s, spend)
         if spent + held + cap > ceiling + 1e-9:
             return {"admitted": False, "blocker": "budget_ceiling",
                     "why": (f"CA${spent:.2f} spent + CA${held:.2f} reserved + CA${cap:.2f} "
