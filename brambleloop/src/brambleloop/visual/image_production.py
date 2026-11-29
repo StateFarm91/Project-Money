@@ -696,6 +696,18 @@ def learning_summary(db, *, slug: str | None = None) -> dict:
                      "cost is unknown; never reported as zero")}
 
 
+def _imageless_anchor_ids(db, key: str) -> tuple[int, ...]:
+    """Ids of run `key`'s product-anchor candidates that are provider errors with no bytes."""
+    from sqlalchemy import or_, select
+
+    from .image_records import ImageCandidate as IC
+
+    with db.session() as s:
+        return tuple(s.scalars(select(IC.id).where(
+            IC.run_key == key, IC.role == ANCHOR_ROLE, IC.outcome == "provider_error",
+            or_(IC.sha256.is_(None), IC.sha256 == ""))))
+
+
 def _best(db, *, listing: str, role: str, run: str | None = None,
           slug: str | None = None, version: str | None = None,
           release: str | None = None, method: str | None = None,
@@ -1929,7 +1941,23 @@ def _run_stage(db, inputs: dict, *, follow, generator=None, judges=None) -> dict
                 b = _best(db, listing=run["listing"], role=ANCHOR_ROLE, run=key)
                 if b:
                     reverify(db, b["candidate_id"], judges=judges, exp=exp)
-            best = _best(db, listing=run["listing"], role=ANCHOR_ROLE, run=key)
+            # 19I44-ANCHOR-NO-BYTES: a provider-error anchor has no image, so nothing can be
+            # judged on it. Production 2026-11-29 (market-basket-small, campaign route): it
+            # outranked the run's judged anchors (UNKNOWN before FAIL) and blocked the run as
+            # "UNKNOWN on ?". It is skipped here; with no judged anchor left, the bounded
+            # attempt count decides (the paid gate still guards every new call).
+            empty = _imageless_anchor_ids(db, key)
+            best = _best(db, listing=run["listing"], role=ANCHOR_ROLE, run=key,
+                         exclude_ids=empty)
+            if best is None and empty:
+                if _attempts(db, key, ANCHOR_ROLE) < max_att:
+                    _update(db, key, stage=stage, status=st,
+                            record={"evidence": None, "imageless_anchors": list(empty)})
+                    return {"run_key": key, "next": go("product_generation",
+                                                       rnd=_attempts(db, key, ANCHOR_ROLE))}
+                return block(f"product anchor: every one of {max_att} attempts returned a "
+                             f"provider error with no image; nothing to judge",
+                             exhausted=True, record={"imageless_anchors": list(empty)})
             status = (best or {}).get("technical_status", "UNKNOWN")
             record = {"evidence": best}
             if status == "PASS":
