@@ -257,8 +257,19 @@ PRODUCTION_QUALIFICATIONS: tuple[dict, ...] = ()
 # Nothing here lowers a threshold, fakes a biometric match or touches the canonical references.
 LAURA_REVIEW_RULING = "D-OWNER-LAURA-REVIEW"
 # Owner rulings this module recognises: id -> {"decided_at": datetime, "owner_words": str}.
-# EMPTY: the owner has not ruled. Adding an entry is the owner's decision, never a default.
-OWNER_RULINGS: dict[str, dict] = {}
+# Adding an entry is the owner's decision, never a default.
+#
+# D-OWNER-LAURA-REVIEW (2026-11-29T03:20Z): the owner was asked, in the integrating session,
+# whether a Laura frame held ONLY because the biometric method is not production-qualified --
+# both independent vision vendors reading Laura, no drift -- may pass identity on the owner's
+# own step-up review of those exact bytes, which also counts as their approval to publish them
+# ("Reply 'yes, I'll confirm Laura myself'"). The owner answered, in their own words: "Yes".
+OWNER_RULINGS: dict[str, dict] = {
+    LAURA_REVIEW_RULING: {
+        "decided_at": datetime(2026, 11, 29, 3, 20, tzinfo=timezone.utc),
+        "owner_words": "Yes",
+    },
+}
 REVIEW_BASIS = "owner_step_up_review"
 BIOMETRIC_HOLD_PREFIX = "the biometric method is not production-qualified"
 

@@ -7,7 +7,7 @@ readings never made. A blocked run whose stored frames carry them is re-verified
 `stale_judge_version()`, only while a vision route is usable and its daily headroom covers
 the frames. It generates nothing (`no_repair`), and MAX_RESTARTS binds.
 
-Part 2, D-OWNER-LAURA-REVIEW, prepared and OFF. `identity_gate.OWNER_RULINGS` is empty. With
+Part 2, D-OWNER-LAURA-REVIEW: ruled by the owner on 2026-11-29 ("Yes"). Tests toggle it with `_Ruled`/`_Unruled`. With
 the ruling absent, nothing changes. With it (set only inside these tests), a Laura frame whose
 identity is HOLD only because the biometric floor is unqualified reads identity PASS only on
 the owner's step-up review of those exact bytes, and that review satisfies her publication
@@ -169,14 +169,29 @@ SHA = "ab" * 32
 
 
 class _Ruled:
+    """The ruling in force (as shipped since 2026-11-29); restores the shipped table after."""
     def __enter__(self):
+        self._saved = dict(IG.OWNER_RULINGS)
         IG.OWNER_RULINGS[IG.LAURA_REVIEW_RULING] = {
             "decided_at": datetime(2026, 11, 28, tzinfo=timezone.utc),
             "owner_words": "TEST FIXTURE: not the owner's ruling"}
         return self
 
     def __exit__(self, *exc):
+        IG.OWNER_RULINGS.clear()
+        IG.OWNER_RULINGS.update(self._saved)
+
+
+class _Unruled:
+    """No ruling in force (the behaviour before the owner ruled); restores the shipped table."""
+    def __enter__(self):
+        self._saved = dict(IG.OWNER_RULINGS)
         IG.OWNER_RULINGS.pop(IG.LAURA_REVIEW_RULING, None)
+        return self
+
+    def __exit__(self, *exc):
+        IG.OWNER_RULINGS.clear()
+        IG.OWNER_RULINGS.update(self._saved)
 
 
 def _review(db, sha=SHA, *, decision="confirmed_same_person", step_up=True,
@@ -188,15 +203,22 @@ def _review(db, sha=SHA, *, decision="confirmed_same_person", step_up=True,
     return rid
 
 
-def test_the_ruling_is_not_in_the_shipped_table():
-    assert IG.OWNER_RULINGS == {} and not IG.laura_review_ruled()
+def test_the_shipped_table_carries_exactly_the_owners_ruling():
+    # D-OWNER-LAURA-REVIEW: the owner answered "Yes" on 2026-11-29; in force from then, not before.
+    assert set(IG.OWNER_RULINGS) == {IG.LAURA_REVIEW_RULING}
+    r = IG.OWNER_RULINGS[IG.LAURA_REVIEW_RULING]
+    assert r["owner_words"] == "Yes"
+    assert r["decided_at"] == datetime(2026, 11, 29, 3, 20, tzinfo=timezone.utc)
+    assert IG.laura_review_ruled(datetime(2026, 11, 29, 4, 0, tzinfo=timezone.utc))
+    assert not IG.laura_review_ruled(datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc))
 
 
-def test_off_by_default_even_with_a_confirmed_step_up_review():
+def test_without_the_ruling_nothing_changes_even_with_a_confirmed_step_up_review():
     db = T._db()
     _review(db)
     assert IG.review_eligible(ELIGIBLE)[0]
-    assert IG.owner_review_identity(db, SHA, ELIGIBLE) is None
+    with _Unruled():
+        assert IG.owner_review_identity(db, SHA, ELIGIBLE) is None
 
 
 def test_on_only_with_the_ruling_and_a_step_up_review_of_these_exact_bytes():
@@ -261,7 +283,8 @@ def test_the_gallery_card_approval_records_the_review_only_under_the_ruling():
                              technical_status="UNKNOWN", outcome="unverified",
                              laura_present=True, checks={"identity": dict(ELIGIBLE)}))
     decided = {"run_key": key, "frames": [SHA]}
-    assert LA._record_identity_reviews(db, decided, actor="owner:test", via="route") == []
+    with _Unruled():
+        assert LA._record_identity_reviews(db, decided, actor="owner:test", via="route") == []
     assert IG.owner_confirmed_review(db, SHA) is None
     with _Ruled():
         got = LA._record_identity_reviews(db, decided, actor="owner:test", via="route")
@@ -281,7 +304,8 @@ def test_the_gallery_matrix_reads_identity_and_publication_from_the_review_only_
                              laura_present=True, checks={"identity": dict(ELIGIBLE)}))
     row = GP._row_of(db, 1)
     _review(db)
-    off = GP.frame_matrix(db, row, job="LIFESTYLE", laura_expected=True)["gates"]
+    with _Unruled():
+        off = GP.frame_matrix(db, row, job="LIFESTYLE", laura_expected=True)["gates"]
     assert off["identity"]["status"] == GP.UNMEASURED, off["identity"]
     assert off["laura_publication"]["status"] == GP.UNMEASURED
     with _Ruled():

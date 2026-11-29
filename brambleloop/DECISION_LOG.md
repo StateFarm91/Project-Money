@@ -5214,3 +5214,23 @@ Authority: the owner's directives of 2026-11-28 and 29 ("Hurry", "Better be done
 Batch 19i40 is a test-only fix on top of 19i39. test_image_ad's VesselBFL stub chose the view from the diagram-led prompt's words, so it never recognised manual_method/2's camera text. It now reads manual_method.CAMERA.
 
 It is deployed so that the release record runs on the deployed tree. There is no production code change.
+
+## D-OWNER-LAURA-REVIEW — 2026-11-29T03:20Z (owner ruling, in their own words)
+
+The question put to the owner in the integrating session was this. The Laura identity check can never PASS in production, because no face-matching method is production-qualified: `identity_gate.PRODUCTION_QUALIFICATIONS` is empty, and qualification needs 300 or more licence-safe impostor faces. So every Laura frame HOLDs, and no Laura gallery can certify.
+
+The proposal: when a frame meets all of these conditions, the owner confirms "yes, that's Laura" on a Command Center card with passphrase + TOTP. That confirmation counts as the identity pass for those exact photos and as the owner's approval to publish them.
+- Both independent vision vendors, OpenAI and Anthropic, read it as Laura.
+- There is no drift from the canonical references and no unread locked dimension.
+- The ONLY hold reason is the unqualified biometric method.
+
+The owner may instead mark a photo "not Laura", which cancels it. Nothing is faked, no threshold is lowered, and the canonical references (laura-r2-a42aeac7) are untouched. The owner answered: "Yes".
+
+How it is recorded:
+- `visual/identity_gate.OWNER_RULINGS` now carries D-OWNER-LAURA-REVIEW (decided_at 2026-11-29T03:20Z, owner_words "Yes").
+- The code path was built in eng/laura-identity-path (9170ff6f4, 19i39), and the conditions are enforced by `review_eligible`.
+- Tests: `test_laura_identity_path` now pins the shipped ruling and toggles it with `_Ruled`/`_Unruled` to prove both states. The 27 related suites pass (358).
+
+## D-OWNER-DEPLOY-19i41 — 2026-11-29
+
+Batch 19i41 is deployed. It records D-OWNER-LAURA-REVIEW and makes no other change.
