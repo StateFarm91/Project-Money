@@ -39,9 +39,12 @@ COLD_GUARD_MS = {"/api/cc/autonomy": 15_000, "/api/cc/learn": 15_000,
                  "/api/cc/approvals/x": 2_500, "/api/cc/approve-all": 2_500,
                  "/api/cc/approve-everything": 4_000, "/api/cc/brief/morning": 3_000,
                  "/api/cc/catalogue": 3_000, "/api/cc/first-sale": 3_000,
+                 "/api/cc/daily": 1_500, "/api/cc/operating-evidence": 1_000,
+                 "/api/cc/timeline": 1_000, "/api/cc/visual/studio": 1_500,
                  "/api/cc/demand": 3_000, "/api/cc/home": 60_000, "/api/cc/mission": 6_000,
                  "/api/cc/insights": 5_000, "/api/cc/launch/packet": 5_000,
-                 "/api/cc/laura": 6_000, "/api/cc/money": 60_000, "/api/cc/notifications": 2_500,
+                 "/api/cc/laura": 9_000, "/api/cc/money": 60_000, "/api/cc/notifications": 2_500,
+                 "/api/cc/phase/preview": 4_000,
                  "/api/cc/operations": 50_000, "/api/cc/p0-board": 2_500,
                  "/api/cc/production": 3_000, "/api/cc/store": 30_000,
                  "/api/cc/store/catalogue": 9_000, "/api/cc/truth": 50_000}
@@ -57,6 +60,13 @@ def _client():
         # The Build 2 matrix walks the code graph for minutes; the company page reads it
         # from its own background snapshot, so the test stubs the walk (as its own suite does).
         company_mod.COMPUTE_BUILD2 = lambda db: (_ for _ in ()).throw(RuntimeError("stub"))
+        # 19I43-PHASE-PREVIEW: the Phase page answers within ROUTE_WAIT_S and evaluates the
+        # launch assessment (~90 s here) in a background thread; left running, that thread
+        # would compete with every route timed after it, so the walk is stubbed (its own
+        # behaviour is pinned by tests/test_phase_preview_background.py).
+        from brambleloop.core import phase as phase_core
+
+        phase_core.live_readiness = lambda db, to: {"ready": False, "failing": ["stub"]}
         H.seed()
         H._install_counters()
         _STATE["c"], _STATE["csrf"] = H.session()

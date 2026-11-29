@@ -11,6 +11,7 @@ Pinned here:
 5. The original directive's triples are unchanged.
 """
 from __future__ import annotations
+import _tmp; _tmp.install()  # noqa: E702
 
 import os
 import sys

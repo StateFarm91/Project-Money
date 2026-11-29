@@ -335,3 +335,4 @@ tests/test_vision_gate_route.py
 tests/test_first_listing_live.py
 tests/test_laura_identity_path.py
 tests/test_cc_phase_button.py
+tests/test_phase_preview_background.py

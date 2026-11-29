@@ -1055,7 +1055,8 @@ def make_router(db) -> APIRouter:
         from . import phase_control
 
         auth.require_stepup(db, request, phase_control.STEP_UP_ACTION)
-        return ok(await run_in_threadpool(phase_control.preview, db))
+        return ok(await run_in_threadpool(
+            lambda: phase_control.preview(db, wait_s=phase_control.ROUTE_WAIT_S)))
 
     @router.post("/phase/transition")
     async def phase_transition(request: Request):

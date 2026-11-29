@@ -51,7 +51,8 @@ def test_refusals_are_counted_by_provider_and_code():
     assert out["refusals_by_provider_code"] == {
         "openai-vision": {"not_activated_by_owner": 1}}, out["refusals_by_provider_code"]
     acts = out["activations"]
-    assert set(acts) == {"flux-3-image:generation", "openai-vision:vision"}, acts
+    assert set(acts) == {"flux-3-image:generation", "openai-vision:vision",
+                         "anthropic-vision:vision"}, acts
     assert acts["openai-vision:vision"]["active"] is False
     assert acts["openai-vision:vision"]["state_code"] == "not_activated_by_owner"
     assert acts["openai-vision:vision"]["directive_sunset_at"]

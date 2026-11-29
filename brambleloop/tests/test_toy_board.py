@@ -175,6 +175,17 @@ def test_a_render_through_the_real_bfl_wire_shape_is_filed():
 
 def test_a_403_on_submit_is_not_paid_for_and_is_asked_again_on_a_later_day():
     """REGRESSION: before TOY-BOARD this was PAID_UNFILED and the concept was held forever."""
+    # The gate keys its day on the wall clock; pin it to NOW's day so the "later day" below
+    # is a different day whatever date the suite runs on.
+    real = G._run_key
+    G._run_key = lambda now: f"day:{NOW.date().isoformat()}"
+    try:
+        _the_403_is_asked_again_on_a_later_day()
+    finally:
+        G._run_key = real
+
+
+def _the_403_is_asked_again_on_a_later_day():
     db = _frog_db()
     got = _render(db, Bfl(submit=403))
     assert got["why_code"] == "provider_refused" and not got["paid"] and got["retry"], got
@@ -193,13 +204,13 @@ def test_a_403_on_submit_is_not_paid_for_and_is_asked_again_on_a_later_day():
     assert gated["why_code"] == "refused_before_sending" and wire.requests == [], gated
     assert "already_billed" in gated["why"], gated
     # A later UTC day for the gate too, the key fixed: the board is rendered and filed once.
-    real = G._run_key
+    pinned = G._run_key
     G._run_key = lambda now: f"day:{(NOW + timedelta(days=1)).date().isoformat()}"
     try:
         wire = Bfl()
         later = _render(db, wire, now=NOW + timedelta(days=1))
     finally:
-        G._run_key = real
+        G._run_key = pinned
     assert later["board"].startswith("sha256:"), later
     assert TB.state(db, SLUG)["state"] == TB.FILED
 

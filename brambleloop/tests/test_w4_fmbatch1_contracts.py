@@ -18,7 +18,7 @@ from brambleloop.core import contract_pins as C  # noqa: E402
 
 PINNED_CIR = "bf01aaad5c9a674d"
 PINNED = {"cir": PINNED_CIR, "listing_payload": "655954b9510590d0",
-          "api_routes": "48d0a4f03ed96fca"}
+          "api_routes": "7a0695c9cccdc0cf"}
 CHANGES = ROOT.parent / "ops" / "CONTRACT_CHANGES.md"
 
 

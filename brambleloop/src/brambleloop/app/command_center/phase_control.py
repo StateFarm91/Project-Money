@@ -31,6 +31,8 @@ What it is, and what it is not:
 from __future__ import annotations
 
 import os
+import threading
+import time
 from datetime import datetime, timezone
 
 from ...core import opsauth
@@ -114,8 +116,97 @@ def railway_step(db, env: dict | None = None) -> dict:
                            "runs as the more restrictive phase until both agree.")}
 
 
-def preview(db) -> dict:
-    """The next step's verdict, evaluated now. Records nothing."""
+# ---- 19I43-PHASE-PREVIEW: the readiness verdict off the request thread -------------------
+#
+# `live_readiness` is the whole launch assessment: it builds and reads back a real pattern PDF
+# (teardown proof run), prices every listing's ads readiness and plans demand capture -- 90 to
+# 145 s on a production-shaped database. Run inline, the owner's phone waited that long on
+# every open of the Phase page. The preview is advisory: `press` (and
+# `core.phase.record_transition` under it) re-evaluates readiness live at the moment of the
+# press, unchanged. So the preview evaluates in ONE background thread per target, keeps the
+# verdict for VERDICT_TTL_S with its age shown, and answers "being evaluated" meanwhile.
+# Nothing here can make a press succeed: a stale or missing verdict only ever shows NOT ready
+# or an older ready the press then re-checks.
+
+VERDICT_TTL_S = 300.0
+ROUTE_WAIT_S = 1.5
+EVALUATING = "readiness is being evaluated now (about two minutes); reopen this page shortly"
+_vlock = threading.Lock()
+_verdicts: dict[tuple, tuple[float, datetime, dict]] = {}
+_inflight: dict[tuple, threading.Thread] = {}
+
+
+def _generation() -> int:
+    # An owner write under /api/cc/ (any successful POST) bumps the page-snapshot generation;
+    # a verdict computed before it is never shown after it.
+    from . import page_cache
+
+    return page_cache._generation
+
+
+def _evaluate(db, to: str) -> dict:
+    try:
+        v = phase_mod.live_readiness(db, to)
+    except Exception as exc:  # noqa: BLE001 - unreadable is not ready
+        v = {"ready": False, "failing": [f"unevaluable: {type(exc).__name__}"]}
+    if not isinstance(v, dict):
+        v = {"ready": False, "failing": ["verdict unreadable"]}
+    return v
+
+
+def _run(db, key: tuple) -> None:
+    try:
+        v = _evaluate(db, key[2])
+        with _vlock:
+            _verdicts[key] = (time.monotonic(), _now(), v)
+    finally:
+        with _vlock:
+            _inflight.pop(key, None)
+
+
+def reset_verdicts() -> None:
+    with _vlock:
+        _verdicts.clear()
+
+
+def _fresh(key: tuple):
+    hit = _verdicts.get(key)
+    if hit and time.monotonic() - hit[0] < VERDICT_TTL_S:
+        return hit[2], {"evaluated_at": hit[1].isoformat(),
+                        "age_s": round(time.monotonic() - hit[0], 1),
+                        "ttl_s": VERDICT_TTL_S, "evaluating": False}
+    return None
+
+
+def verdict_for(db, to: str, *, wait_s: float | None = None) -> tuple[dict | None, dict]:
+    """(verdict or None, meta). `wait_s=None` waits for the evaluation (direct callers);
+    the route passes a short wait so the page answers at once."""
+    if wait_s is None:                  # direct callers: evaluated now, nothing kept
+        v = _evaluate(db, to)
+        return v, {"evaluated_at": _now().isoformat(), "age_s": 0.0, "ttl_s": 0.0,
+                   "evaluating": False}
+    key = (id(db), _generation(), to)
+    with _vlock:
+        got = _fresh(key)
+        if got:
+            return got
+        t = _inflight.get(key)
+        if t is None:
+            t = threading.Thread(target=_run, args=(db, key), daemon=True,
+                                 name=f"phase-preview-{to}")
+            _inflight[key] = t
+            t.start()
+    t.join(wait_s)
+    with _vlock:
+        got = _fresh(key)
+        if got:
+            return got
+    return None, {"evaluated_at": None, "age_s": None, "ttl_s": VERDICT_TTL_S,
+                  "evaluating": True}
+
+
+def preview(db, *, wait_s: float | None = None) -> dict:
+    """The next step's verdict (evaluated in the background, its age shown). Records nothing."""
     pos = recorded_position(db)
     nxt = pos["next"]
     out = {**pos, "boot_guard": boot_guard(), "railway": railway_step(db),
@@ -127,12 +218,10 @@ def preview(db) -> dict:
         out.update(ready=False, verdict=None, failing=[], evidence=None,
                    why="already at the highest phase")
         return out
-    try:
-        v = phase_mod.live_readiness(db, nxt)
-    except Exception as exc:  # noqa: BLE001 - unreadable is not ready
-        v = {"ready": False, "failing": [f"unevaluable: {type(exc).__name__}"]}
-    if not isinstance(v, dict):
-        v = {"ready": False, "failing": ["verdict unreadable"]}
+    v, meta = verdict_for(db, nxt, wait_s=wait_s)
+    out["verdict_meta"] = meta
+    if v is None:
+        v = {"ready": False, "failing": [EVALUATING]}
     ev = newest_evidence(db, nxt)
     failing = [str(x) for x in (v.get("failing") or [])]
     if v.get("ready") is not True and not failing:

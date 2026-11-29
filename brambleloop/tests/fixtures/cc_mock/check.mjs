@@ -643,7 +643,7 @@ try {
   // D-ENG-DEMAND-SUPPLY (DECISION_LOG, owner TOP PRIORITY, 2026-11-20) adds "demand", the
   // Mission Control Demand view (GET /api/cc/demand) that decision names as its surface.
   const MORE_IDS = ["company", "images", "production", "p0_board", "daily", "demand", "catalogue", "agents_evidence", "completion", "policy", "operations", "learn",
-    "insights", "notifications", "timeline", "ask", "account", "emergency"];
+    "insights", "notifications", "timeline", "ask", "phase", "account", "emergency"];
   check(JSON.stringify(menu.map((m) => m.id)) === JSON.stringify(MORE_IDS) && menu.every((m) => m.hint.length > 5), "ccux more: every More item says what it holds", JSON.stringify(menu.map((m) => [m.id, m.hint])));
   const nb = await page.$eval(".menu a[data-more=notifications] .badge", (b) => ({ hidden: b.hidden, t: b.textContent }));
   const barBadge = await page.$eval("#tabbar [data-badge=more]", (b) => ({ hidden: b.hidden, t: b.textContent }));
