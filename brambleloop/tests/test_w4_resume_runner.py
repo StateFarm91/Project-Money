@@ -572,13 +572,43 @@ def _p09(control: bool):
         e.pop("SUITES", None)
         p = subprocess.Popen(["bash", str(b.repo / "run_tests.sh")], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, env=e, cwd=b.repo, start_new_session=True)
-        end = time.time() + 120
-        while not (b.state / "gate.started").exists() and time.time() < end:
+        # A deterministic kill point, not a timer (19i39 record: under load a 1.0 s sleep raced
+        # the runner). Kill only once the gate suite is recorded running in the checkpoint AND
+        # every other suite has its terminal segment-1 attempt, so segment 2 always has exactly
+        # the gate suite left -- and its GATE_ACTION (the finalize failure) always runs there.
+        others = sorted(x.name for x in (b.repo / "tests").glob("test_*.py")
+                        if x.name != "test_gate.py")
+        assert others, "the box has suites besides the gate"
+        end, rid = time.time() + 240, None
+        while time.time() < end:
+            ids = b.run_ids()
+            rid = ids[0] if ids else None
+            if rid and (b.state / "gate.started").exists() \
+                    and b.attempt(rid, "test_gate.py", ext=".running").exists() \
+                    and all(b.attempt(rid, x).exists() for x in others):
+                break
             time.sleep(0.05)
-        time.sleep(1.0)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            raise AssertionError(f"p09 never reached its kill point (run {rid})")
         os.killpg(p.pid, signal.SIGKILL)
         p.wait()
-        rid = b.run_ids()[0]
+        # ... and no suite process outlives the kill to finish the gate in segment 1
+        gate_py = str(b.repo / "tests" / "test_gate.py")
+        end = time.time() + 30
+        while time.time() < end:
+            alive = subprocess.run(["pgrep", "-f", gate_py], capture_output=True,
+                                   text=True).stdout.split()
+            if not alive:
+                break
+            for pid in alive:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except (ProcessLookupError, ValueError):
+                    pass
+            time.sleep(0.05)
+        assert not b.attempt(rid, "test_gate.py").exists(), "the gate finished in segment 1"
         (b.state / "gate").write_text("open")
         e = b.env(RESUME=rid, **common)
         e.pop("SUITES", None)
@@ -591,6 +621,9 @@ def _p09(control: bool):
         assert DG.resume_provenance(rec, b.runs), "no provenance refusal"
         if control:
             assert r.returncode == 0 and rec["resumed"] is True, r.stdout[-3000:] + r.stderr
+            # the kill point held: the gate ran in segment 2 (in the other case its GATE_ACTION
+            # removes the checkpoint manifest, and the finalize failure below is the evidence)
+            assert b.attempt(rid, "test_gate.py", seg=2).exists(), "gate not run in segment 2"
         else:
             assert r.returncode != 0 and rec["status"] == "failed", r.stdout[-3000:]
             assert rec["resumed"] is True, "a resume-mode record must say so even when finalize fails"
