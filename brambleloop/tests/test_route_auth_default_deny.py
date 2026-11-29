@@ -257,6 +257,34 @@ def test_every_get_is_gated_unless_on_the_public_allow_list():
         assert security.requires_operator("GET", path), f"GET {path} is public by default"
 
 
+def test_the_owner_phase_button_routes_are_default_deny():
+    """ENG-PHASE-BUTTON: the Command Center phase control is gated like every other route:
+    an owner-session route, on no public list, refused without a session (the operator
+    bearer token alone included), and a refusal changes nothing."""
+    from brambleloop.app.command_center import auth as cc_auth
+
+    c = client()
+    routes = {(m, p) for p, methods, _ in security.iter_api_routes(main.app) for m in methods}
+    want = (("GET", "/api/cc/phase/preview"), ("POST", "/api/cc/phase/transition"))
+    assert len(want) == 2
+    for method, path in want:
+        assert (method, path) in routes, (method, path)
+        assert (method, path) not in security.PUBLIC_MUTATING_ROUTES
+        assert (method, path) not in cc_auth.PUBLIC_ROUTES
+        assert path not in security.PUBLIC_GET_ROUTES
+        assert security.owner_session_route(path), path
+    before = _db_fingerprint()
+    os.environ[opsauth.TOKEN_VAR] = TOKEN
+    try:
+        for method, path in want:
+            for headers in ({}, {"Authorization": f"Bearer {TOKEN}"}):
+                r = _call(c, method, path, headers)
+                assert r.status_code == 401, (method, path, r.status_code, r.text[:200])
+    finally:
+        os.environ.pop(opsauth.TOKEN_VAR, None)
+    assert _db_fingerprint() == before, "a refused phase press changed the database"
+
+
 if __name__ == "__main__":
     t0 = time.monotonic()
     fails = 0

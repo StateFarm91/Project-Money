@@ -269,7 +269,11 @@ def test_structure() -> None:
     text = "".join(p.read_text() for p in files(".js", ".html"))
     check("cc_mock" not in text and "__mock" not in text, "structure: shipped code never references the mock")
     total = sum(p.stat().st_size for p in STATIC.rglob("*") if p.is_file())
-    check(total < 400_000, "structure: static bundle under 400 KB", str(total))
+    # 400 KB until ENG-PHASE-BUTTON (2026-11-29): the owner's phase control view (~5 KB) could
+    # not fit in the 350 bytes left after earlier lossless re-encodes and comment trims, so the
+    # budget moved to 410 KB (DECISION_LOG D-PWA-BUDGET-410). Still a ratchet: raise it only
+    # with a written reason.
+    check(total < 410_000, "structure: static bundle under 410 KB", str(total))
 
 
 def test_money_rules_in_code() -> None:

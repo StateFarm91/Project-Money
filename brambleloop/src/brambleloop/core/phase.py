@@ -268,6 +268,54 @@ def _resolve_evidence(session, to: str, refs: dict, now: datetime) -> dict:
     return out
 
 
+def newest_passing_evidence(db, to: str | None, now: datetime | None = None) -> dict:
+    """The newest recent, passing, non-synthetic evidence row of each required kind.
+
+    ENG-PHASE-BUTTON: what the owner's Command Center press cites automatically. Pure read; it
+    never relaxes `_resolve_evidence`, which still checks the cited ids at record time. Returns
+    {"refs": {kind: id}, "rows": {kind: {...}}, "missing": [why, ...]}. Passing is required for
+    every target (stricter than `_resolve_evidence` below limited_production), and synthetic
+    test rows are never cited.
+    """
+    from sqlalchemy import desc, select
+
+    from .models import AuditLog
+
+    now = now or datetime.now(timezone.utc)
+    refs, rows, missing = {}, {}, []
+    with db.session() as s:
+        for key in REQUIRED_UPWARD_REFS:
+            action = EVIDENCE_ACTIONS[key]
+            max_days = EVIDENCE_MAX_AGE_DAYS[key]
+            pick = None
+            newest_any = None
+            for row in s.scalars(select(AuditLog).where(AuditLog.action == action)
+                                 .order_by(desc(AuditLog.id)).limit(200)):
+                at = row.at if row.at.tzinfo else row.at.replace(tzinfo=timezone.utc)
+                age = (now - at).total_seconds() / 86400
+                if age > max_days:
+                    break  # ids grow with time: everything older is older still
+                d = dict(row.detail or {})
+                if newest_any is None:
+                    newest_any = row.id
+                if d.get("synthetic_fixture"):
+                    continue
+                passing = d.get("ready") is True if key == "readiness" else d.get("ok") is True
+                if passing and age >= -0.01:
+                    pick = (row, at, age)
+                    break
+            if pick is None:
+                missing.append(f"evidence:{key}: no passing {action} row in the last "
+                               f"{max_days} days" + (f" (newest recent row {newest_any} does "
+                                                     "not pass)" if newest_any else ""))
+                continue
+            row, at, age = pick
+            refs[key] = str(row.id)
+            rows[key] = {"id": row.id, "action": action, "at": at.isoformat(),
+                         "age_days": round(age, 2), "max_age_days": max_days}
+    return {"refs": refs, "rows": rows, "missing": missing, "for": to}
+
+
 READINESS_AT_TRANSITION = "readiness_at_transition"
 
 

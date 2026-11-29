@@ -23,6 +23,26 @@ deployed); 6 are not; 2 name no resolvable branch.
 
 ---
 
+## ENG-PHASE-BUTTON — 2026-11-29 (branch eng/phase-button, NOT deployed)
+
+The owner can move the phase from the phone: Command Center > More > Company phase (`#/phase`).
+- `GET /api/cc/phase/preview` (owner session + fresh step-up): next step's readiness verdict, the
+  failing list, the newest passing recent non-synthetic `launch.assessed` /
+  `launch.rollback_rehearsed` rows it would cite, the boot-guard state, the Railway manual steps.
+- `POST /api/cc/phase/transition` `{to, reason}` (owner session + fresh step-up, spent on success):
+  exactly one step up (or any step down with a reason) through the UNCHANGED
+  `core.phase.record_transition`; refused 409 with `failing` when not ready / no evidence / boot
+  guard forced shadow. Companion `cc.phase.transition` audit row names the owner session.
+  Module: `app/command_center/phase_control.py`; view `static/js/views/phase.js` (sw v49).
+- Railway is NEVER written: after each recorded step the owner still sets `BRAMBLELOOP_PHASE` to
+  the same value by hand (effective phase = more restrictive of env and record), and from
+  limited_production `BRAMBLELOOP_PUBLISH_AUTHORISED=1` for publication. The page shows both.
+- `core.phase` gains only a read-only `newest_passing_evidence`; `record_transition` is unchanged.
+  PWA static budget 400 KB -> 410 KB (D-PWA-BUDGET-410).
+- Tests: tests/test_cc_phase_button.py (11), plus route-default-deny and cc-auth enumeration.
+
+---
+
 ## OWNER-CARD-REVERIFY — 2026-11-28 (19i36 integration, NOT deployed)
 
 Production readback 17:58Z (19i35, as reported by the release coordinator; rows not read here):
