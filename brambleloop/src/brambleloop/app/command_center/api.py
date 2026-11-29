@@ -389,7 +389,9 @@ def make_router(db) -> APIRouter:
                 db, str(body.get("requirement_key") or ""),
                 decision=str(body.get("decision") or ""), actor=actor(request),
                 step_up=True, via="route", session_public_id=auth.current_public_id(request),
-                note=str(body.get("note") or "")[:500]))
+                note=str(body.get("note") or "")[:500],
+                frames=(body.get("frames") if isinstance(body.get("frames"), list)
+                        else None)))
         except laura_approval.Refused as exc:
             raise auth.refuse(db, request, 409, "REFUSED_BY_AUTHORITY", str(exc),
                               kind="action",

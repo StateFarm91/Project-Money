@@ -330,6 +330,21 @@ def frame_matrix(db, row, *, job: str, laura_expected: bool,
             st, why = UNMEASURED, "anatomy: a frame with Laura must be judged for anatomy"
         gates[gate] = {"status": st, "owner": owner, "why": why}
     review = None
+    # The checks the exception route reads: the stored readings, with identity replaced by the
+    # owner's step-up review where one decides it (below). Nothing is written back.
+    eff_checks = dict(checks)
+    if laura:
+        from . import identity_gate as IG
+
+        rejected = IG.owner_not_laura_review(db, row.sha256 or "")
+        if rejected is not None:
+            # The owner said "not Laura" on these exact bytes (step-up): identity FAILs for
+            # good, and the frame is routed to a regeneration (`_next_action`), never counted.
+            why = (f"the owner read these exact bytes as NOT Laura in step-up review "
+                   f"{rejected['review_id']}; regenerate the frame")
+            gates["identity"] = {"status": FAIL, "owner": ID_AGENT, "why": why,
+                                 "basis": IG.REVIEW_BASIS}
+            eff_checks["identity"] = {"status": FAIL, "why": why}
     if laura and gates.get("identity", {}).get("status") == UNMEASURED:
         # D-OWNER-LAURA-REVIEW (prepared, OFF until the owner rules; `identity_gate`): the
         # owner's step-up review of these exact bytes stands in for the unqualified floor.
@@ -339,12 +354,15 @@ def frame_matrix(db, row, *, job: str, laura_expected: bool,
         if review is not None:
             gates["identity"] = {"status": PASS, "owner": ID_AGENT, "why": review["why"],
                                  "basis": review["basis"]}
+            eff_checks["identity"] = {"status": PASS, "why": review["why"],
+                                      "basis": review["basis"]}
         elif review_only_assume_laura_approved and IG.laura_review_ruled() and \
                 IG.review_eligible(checks.get("identity"))[0]:
             # the card is the review: asked only to decide whether to raise it
             gates["identity"] = {"status": PASS, "owner": ID_AGENT,
                                  "why": "hypothetical: the owner's identity review is pending "
                                         "on this gallery's card"}
+            eff_checks["identity"] = {"status": PASS, "why": gates["identity"]["why"]}
     if laura:
         from . import canonical
 
@@ -376,7 +394,7 @@ def frame_matrix(db, row, *, job: str, laura_expected: bool,
             "route": (checks.get("_route") or {}).get("route") or ""}
     other = ([] if not laura or gates["laura_publication"]["status"] == PASS
              else ["Laura publication gate"])
-    ev = CG.exception_evidence(cand, {k: v for k, v in checks.items()
+    ev = CG.exception_evidence(cand, {k: v for k, v in eff_checks.items()
                                       if isinstance(v, dict)}, job, laura,
                                other_publication_blockers=other)
     if cand["route"] != el.GALLERY_ROUTE:

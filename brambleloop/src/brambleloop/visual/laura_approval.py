@@ -39,7 +39,11 @@ AUDIT_RAISED = "laura_gallery.card_raised"
 AUDIT_DECIDED = "laura_gallery.decision"
 APPROVED = "approved"
 REJECTED = "rejected"
-DECISIONS = (APPROVED, REJECTED)
+# "Not Laura": the owner's step-up reading that some of the card's frames are not her. Those
+# bytes are rejected for publication, recorded as a `not_laura` identity review (identity
+# FAIL for good) and routed to a regeneration; the other frames stay undecided.
+NOT_LAURA = "not_laura"
+DECISIONS = (APPROVED, REJECTED, NOT_LAURA)
 IMAGE_URL = "/api/cc/images/candidates/{id}/image"
 RULE = "D-IMAGE-BF-LAURA"
 
@@ -210,7 +214,7 @@ def card(db, key: str) -> dict | None:
 
 def _decide_in(s, db, row, *, decision: str, actor: str, step_up: bool, via: str,
                session_public_id: str = "", note: str = "", now: datetime,
-               owner_directive: str | None = None) -> dict:
+               owner_directive: str | None = None, only: list[str] | None = None) -> dict:
     """Inside the caller's session: check, record each frame, close the card, audit."""
     from ..core.models import AuditLog
     from ..ops import owner_queue
@@ -245,12 +249,23 @@ def _decide_in(s, db, row, *, decision: str, actor: str, step_up: bool, via: str
     if digest(frames) != raised["gallery_digest"]:
         raise Refused("the gallery's Laura frames changed since this card was raised; "
                       "nothing is approved")
+    if decision == NOT_LAURA:
+        if owner_directive is not None:
+            raise Refused("only the owner, with step-up, can say a frame is not Laura")
+        want = {str(x).lower() for x in (only or [])} or {f["sha256"] for f in frames}
+        unknown = want - {f["sha256"] for f in frames}
+        if unknown:
+            raise Refused("a named frame is not one of this card's Laura frames")
+        frames = [f for f in frames if f["sha256"] in want]
+    elif only:
+        raise Refused("only a 'not Laura' answer names individual frames")
     ensure_tables(db)
     for f in frames:
         s.add(LauraGalleryApproval(
             run_key=run_key, requirement_key=row.requirement_key,
             gallery_digest=raised["gallery_digest"], frame_sha256=f["sha256"],
-            candidate_id=f.get("candidate_id"), role=f.get("role") or "", decision=decision,
+            candidate_id=f.get("candidate_id"), role=f.get("role") or "",
+            decision=REJECTED if decision == NOT_LAURA else decision,
             decided_by=actor[:120], step_up=bool(step_up), via=via[:40],
             session_public_id=session_public_id[:64], created_at=now))
     reason = (f"owner {decision} Laura's publication in this gallery ({len(frames)} frame(s)) "
@@ -270,7 +285,8 @@ def _decide_in(s, db, row, *, decision: str, actor: str, step_up: bool, via: str
                            "via": via, "session": session_public_id[:64],
                            "note": note[:500], "rule": RULE, "at": now.isoformat()}))
     return {"decided": True, "decision": decision, "run_key": run_key, "card_id": row.id,
-            "frames": [f["sha256"] for f in frames]}
+            "frames": [f["sha256"] for f in frames], "step_up": bool(step_up),
+            "actor": actor, "via": via}
 
 
 def _record_identity_reviews(db, decided: dict, *, actor: str, via: str) -> list[dict]:
@@ -312,6 +328,52 @@ def _record_identity_reviews(db, decided: dict, *, actor: str, via: str) -> list
     return out
 
 
+def _record_not_laura(db, decided: dict, *, actor: str, via: str) -> list[dict]:
+    """The owner's step-up "not Laura": a resolved `not_laura` identity review of each named
+    frame's exact bytes. `gallery_persist.frame_matrix` then reads identity FAIL for them,
+    whatever any judge said, and names the regeneration. Only ever tightens."""
+    from . import identity_gate as IG
+
+    out = []
+    for sha in decided.get("frames") or []:
+        rid = IG.open_review(db, product_class="laura_generated_frame",
+                             subject=f"{decided.get('run_key')}#{sha[:12]}",
+                             gate={"review_required": True, "band": IG.BAND_REVIEW,
+                                   "why": "the owner's Laura gallery card"},
+                             image_sha256=sha)
+        IG.resolve(db, rid, decision="not_laura", reviewer=actor,
+                   note="not Laura: answered on the Laura gallery card", step_up=True, via=via)
+        out.append({"sha256": sha, "recorded": True, "review_id": rid})
+    return out
+
+
+def after_approval(db, decided: dict, *, enqueue_package: bool = True,
+                   recertify: bool = True) -> dict:
+    """What follows a committed card decision, on every door (the card route, the Approvals
+    action, "Approve all eligible", "Approve everything"): the owner's step-up answer is
+    recorded as the identity review of the exact frame bytes (D-OWNER-LAURA-REVIEW), and the
+    gallery is re-judged for its certificate at once -- no job has to come round later."""
+    out: dict = {}
+    step_up = decided.get("step_up") is True and str(decided.get("actor") or "").startswith(
+        "owner:")
+    actor, via = str(decided.get("actor") or ""), str(decided.get("via") or "")
+    if decided.get("decision") == APPROVED and step_up:
+        out["identity_reviews"] = _record_identity_reviews(db, decided, actor=actor, via=via)
+    elif decided.get("decision") == NOT_LAURA and step_up:
+        out["identity_reviews"] = _record_not_laura(db, decided, actor=actor, via=via)
+    if recertify and decided.get("decision") in (APPROVED, NOT_LAURA):
+        out["recertified"] = after_decision(db, decided["run_key"],
+                                            enqueue_package=enqueue_package)
+    if decided.get("decision") == NOT_LAURA:
+        from . import gallery_persist
+
+        st = gallery_persist.gallery_status(db, decided["run_key"])
+        out["repair"] = [{"role": b.get("role"), "candidate_id": b.get("candidate_id"),
+                          "gate": b["gate"], "next": b.get("next")}
+                         for b in st.get("blockers") or [] if b.get("gate") == "identity"]
+    return out
+
+
 def after_decision(db, run_key: str, *, enqueue_package: bool = True) -> dict:
     """An approval re-judges the gallery for its certificate now (internal, deterministic),
     and on certification re-assembles the listing package, as the worker's stage does."""
@@ -336,7 +398,7 @@ def after_decision(db, run_key: str, *, enqueue_package: bool = True) -> dict:
 
 def decide(db, key: str, *, decision: str, actor: str, step_up: bool, via: str = "route",
            session_public_id: str = "", note: str = "", now: datetime | None = None,
-           recertify: bool = True) -> dict:
+           recertify: bool = True, frames: list[str] | None = None) -> dict:
     """The owner's decision on one Laura gallery card. The CALLER enforces the owner session
     and the fresh step-up (`auth.require_stepup`); this refuses a call that does not say so."""
     from sqlalchemy import select
@@ -348,9 +410,7 @@ def decide(db, key: str, *, decision: str, actor: str, step_up: bool, via: str =
         row = s.scalar(select(OwnerAction).where(OwnerAction.requirement_key == str(key))
                        .order_by(OwnerAction.id.desc()).limit(1))
         out = _decide_in(s, db, row, decision=decision, actor=actor, step_up=step_up, via=via,
-                         session_public_id=session_public_id, note=note, now=now)
-    if decision == APPROVED and step_up is True:
-        out["identity_reviews"] = _record_identity_reviews(db, out, actor=actor, via=via)
-    if recertify and decision == APPROVED:
-        out["recertified"] = after_decision(db, out["run_key"])
+                         session_public_id=session_public_id, note=note, now=now,
+                         only=frames)
+    out.update(after_approval(db, out, recertify=recertify))
     return out

@@ -47,6 +47,13 @@ ACTIONS: dict[str, tuple[bool, str]] = {
     "challenger.approve": (True, "record the owner's decision to promote a challenger"),
     "incident.acknowledge": (False, "acknowledge an incident (does not resolve it)"),
     "owner_action.defer": (False, "note that a decision is deferred (the gate stays computed)"),
+    # IMAGE-BF / D-OWNER-LAURA-REVIEW: the Laura gallery card decided on the Approvals tab
+    # itself (it showed only "Defer" before). Each is `laura_approval.decide` behind the
+    # route's fresh step-up (passphrase + TOTP); approve is also the frames' identity review.
+    "laura_gallery.approve": (True, "approve Laura in a generated gallery's exact frames "
+                                    "(also the identity review of those bytes)"),
+    "laura_gallery.not_laura": (True, "say a gallery frame is NOT Laura: rejected, identity "
+                                      "FAIL for those bytes, routed to regeneration"),
     # W4-B2GATES: two owner gates read a record that no door in the running system could
     # write, so they could never open. These are those doors; each records only.
     "acceptance.rule": (True, "record the owner's ruling on the API+vision acceptance wording"),
@@ -508,12 +515,60 @@ def _standing_policy_cards(db) -> list[dict]:
         "sources": [f"audit_log:{latest_id}", "ops.standing_policy.effective"]}]
 
 
+def _laura_gallery_card(db, c: dict) -> dict:
+    """D-OWNER-LAURA-REVIEW: the Laura gallery card, decidable here on a phone. It carries the
+    exact frames the card was raised for (each served by the owner-only image route) and the
+    two answers, each behind a fresh step-up: approve, or "not Laura" for one frame."""
+    from ...visual import laura_approval as LA
+
+    rk = str(c.get("requirement_key") or "")
+    try:
+        raised = LA.card(db, rk) or {}
+    except Exception:  # noqa: BLE001 - an unreadable record approves nothing
+        raised = {}
+    frames = [{k: f.get(k) for k in ("position", "role", "candidate_id", "sha256",
+                                     "image_url")} for f in raised.get("frames") or []]
+    if not frames:
+        return {**c, "executable": False,
+                "not_executable_reason": "the card's gallery record is missing; nothing can "
+                                         "be approved"}
+    actions = [{"action": "laura_gallery.approve", "requires_step_up": True,
+                "label": f"These are Laura: approve all {len(frames)}",
+                "params": {"requirement_key": rk}}]
+    actions += [{"action": "laura_gallery.not_laura", "requires_step_up": True,
+                 "label": f"Not Laura: frame {f['position']} ({f['role']})",
+                 "params": {"requirement_key": rk, "frames": [f["sha256"]]}}
+                for f in frames]
+    actions += [a for a in c.get("actions") or [] if a["action"] == "owner_action.defer"]
+    from ...visual import identity_gate as IG
+
+    ruled = IG.laura_review_ruled()
+    return {**c, "kind": "LAURA-GALLERY", "frames": frames, "run_key": raised.get("run_key"),
+            "gallery_digest": raised.get("gallery_digest"),
+            "evidence": [_ev(f"frame {f['position']} ({f['role']})", "OPEN",
+                             f"sha256 {f['sha256']}", f"image_candidates:{f['candidate_id']}")
+                         for f in frames],
+            "recommendation": ("Look at each frame. Approve only if every one is Laura; "
+                               "otherwise say which frame is not her"),
+            "expected_benefit": ("the gallery is re-judged for its certificate the moment you "
+                                 "approve" + (f" ({IG.LAURA_REVIEW_RULING}: your approval is "
+                                              f"also the identity review of these exact "
+                                              f"bytes)" if ruled else "")),
+            "reversibility": ("a 'not Laura' answer is final for those bytes; the frame is "
+                              "regenerated"),
+            "executable": True, "actions": actions, "not_executable_reason": None}
+
+
 def inbox(db) -> dict:
     from . import readers
 
     try:
         raw = readers.owner_inbox(db)
         cards = [_gate_card(c) for c in raw.get("cards") or []]
+        from ...visual import laura_approval as _la
+
+        cards = [_laura_gallery_card(db, c) if _la.is_card(c.get("requirement_key")) else c
+                 for c in cards]
         status, reason = "OK", None
     except Exception as exc:  # noqa: BLE001
         raw, cards = {}, []
@@ -900,6 +955,24 @@ def execute(db, action: str, body: dict, *, actor: str) -> dict:
                     raise ActionRefused(f"no incident {iid}")
             result = {"acknowledged": iid, "resolved": False,
                       "note": str(body.get("note") or "")[:500]}
+        elif action in ("laura_gallery.approve", "laura_gallery.not_laura"):
+            from ...visual import laura_approval as _la
+
+            frames = body.get("frames")
+            if frames is not None and not (isinstance(frames, list) and frames and all(
+                    isinstance(x, str) and len(x) == 64 for x in frames)):
+                raise ActionRefused("frames must be a list of frame sha256 values")
+            try:
+                # Only reached after the route's require_stepup (ACTIONS[...][0] is True).
+                result = _la.decide(
+                    db, str(body.get("requirement_key") or "")[:200],
+                    decision=(_la.APPROVED if action == "laura_gallery.approve"
+                              else _la.NOT_LAURA),
+                    actor=actor, step_up=True, via="approvals",
+                    note=str(body.get("note") or reason)[:500],
+                    frames=frames if action == "laura_gallery.not_laura" else None)
+            except _la.Refused as exc:
+                raise ActionRefused(str(exc)[:400]) from None
         elif action == "owner_action.defer":
             oid = _int(body, "owner_action_id")
             with db.session() as s:
