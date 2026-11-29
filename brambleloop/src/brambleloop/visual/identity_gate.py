@@ -307,8 +307,11 @@ def review_eligible(check: dict | None) -> tuple[bool, str]:
 
 def owner_confirmed_review(db, sha256: str) -> dict | None:
     """The newest resolved review of these exact bytes, if the owner confirmed them as the same
-    person with a step-up; any later contrary decision wins (None)."""
+    person with a step-up; any later contrary decision wins (None), and an owner's step-up
+    "not Laura" on these bytes is final (`owner_not_laura_review`)."""
     if db is None or not sha256:
+        return None
+    if owner_not_laura_review(db, sha256) is not None:
         return None
     from sqlalchemy import select
 
@@ -333,6 +336,35 @@ def owner_confirmed_review(db, sha256: str) -> dict | None:
         return None
 
 
+def owner_not_laura_review(db, sha256: str) -> dict | None:
+    """The owner's newest step-up reading "not Laura" of these exact bytes (an answer on the
+    Laura gallery card), if any. Such bytes read identity FAIL for good: no later review makes
+    them count, and an owner's "not Laura" only ever tightens, ruling or no ruling."""
+    if db is None or not sha256:
+        return None
+    from sqlalchemy import select
+
+    from .rnd import models as M
+
+    try:
+        M.ensure_tables(db)
+        with M.session(db) as s:
+            for row in s.scalars(select(M.VisualIdentityReview).where(
+                    M.VisualIdentityReview.image_sha256 == str(sha256).lower()[:64],
+                    M.VisualIdentityReview.state == "resolved",
+                    M.VisualIdentityReview.decision == "not_laura")
+                    .order_by(M.VisualIdentityReview.id.desc())):
+                su = (row.evidence or {}).get("owner_step_up") or {}
+                if su.get("step_up") is not True or not str(row.reviewer).startswith("owner:"):
+                    continue
+                return {"review_id": row.id, "reviewer": row.reviewer,
+                        "resolved_at": (row.resolved_at.isoformat() if row.resolved_at
+                                        else None), "via": su.get("via")}
+            return None
+    except Exception:  # noqa: BLE001 - an unreadable record proves nothing either way
+        return None
+
+
 def owner_review_identity(db, sha256: str, check: dict | None, *,
                           now: datetime | None = None) -> dict | None:
     """Identity PASS from the owner's step-up review of these exact bytes, under the ruling;
@@ -349,6 +381,32 @@ def owner_review_identity(db, sha256: str, check: dict | None, *,
             "why": (f"{LAURA_REVIEW_RULING}: the owner confirmed these exact bytes as Laura "
                     f"in step-up review {rev['review_id']}; two independent vendors read "
                     f"her, no drift; the biometric floor stays UNMEASURED")}
+
+
+def checks_with_owner_review(db, sha256: str, checks: dict, technical: str | None = None
+                             ) -> tuple[dict, str | None, dict | None]:
+    """A frame's stored checks as a publication gate must read them, with the owner's step-up
+    review of these exact bytes applied: "not Laura" makes identity FAIL (always); under the
+    ruling, a confirmed review of an eligible HOLD makes it PASS. Returns (checks, technical
+    status, review). The technical verdict is recomputed only where the review decided
+    identity; the stored record is never rewritten."""
+    out = dict(checks or {})
+    rejected = owner_not_laura_review(db, sha256)
+    if rejected is not None:
+        out["identity"] = {"status": "FAIL", "basis": REVIEW_BASIS,
+                           "why": f"the owner read these bytes as NOT Laura (review "
+                                  f"{rejected['review_id']})"}
+        return out, "FAIL", rejected
+    review = owner_review_identity(db, sha256, out.get("identity"))
+    if review is None:
+        return out, technical, None
+    out["identity"] = {"status": "PASS", "basis": REVIEW_BASIS, "why": review["why"]}
+    from . import candidate_gates as CG
+
+    tech = CG.technical_of({k: v for k, v in out.items()
+                            if not str(k).startswith("_") and isinstance(v, dict)
+                            and "status" in v})
+    return out, tech, review
 
 
 def production_calibration_refusals(cal: dict) -> list[str]:

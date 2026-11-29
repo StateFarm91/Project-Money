@@ -76,6 +76,18 @@ function actionParams(a, reason) {
   return params;
 }
 
+// D-OWNER-LAURA-REVIEW: the exact frames a Laura gallery card was raised for, shown before
+// any button so the owner looks first. Each opens full size (owner-only image route).
+export function lauraFrames(c) {
+  const frames = Array.isArray(c && c.frames) ? c.frames : [];
+  if (!frames.length) return null;
+  return h("div", { class: "laura-frame-row", aria: { label: `Laura frames (${frames.length})` } },
+    frames.map((f) => h("figure", { class: "laura-frame", data: { sha: f.sha256 || "" } },
+      h("a", { href: f.image_url, target: "_blank", rel: "noopener" },
+        h("img", { src: f.image_url, alt: `Frame ${f.position}: ${f.role}`, loading: "lazy", width: 120, height: 160 })),
+      h("figcaption", { class: "muted small" }, `${f.position} · ${f.role} · ${String(f.sha256 || "").slice(0, 12)}`))));
+}
+
 function approvalCard(c, { stale, rerender, open = false, readAt = null }) {
   const evidence = Array.isArray(c.evidence) ? c.evidence : [];
   const actions = Array.isArray(c.actions) ? c.actions : [];
@@ -90,7 +102,8 @@ function approvalCard(c, { stale, rerender, open = false, readAt = null }) {
     const isApprove = verb === "approve";
     const isPreview = isPreviewVerb(verb);
     const blocked = stale || (isApprove && (!evidence.length || c.executable === false));
-    const btn = h("button", { type: "button", class: ["btn", isApprove ? "btn-primary" : verb === "revoke" ? "btn-danger" : null],
+    const isDanger = verb === "revoke" || verb === "not_laura";
+    const btn = h("button", { type: "button", class: ["btn", isApprove ? "btn-primary" : isDanger ? "btn-danger" : null],
       disabled: blocked, data: { action: a.action || "" } }, a.label || actionLabel(a.action));
     btn.addEventListener("click", async () => {
       if (isPreview) {
@@ -121,7 +134,7 @@ function approvalCard(c, { stale, rerender, open = false, readAt = null }) {
         title: `${a.label || actionLabel(a.action)}: ${c.title || "this proposal"}?`,
         lines: [c.proposed_action || "", `Max spend: ${fieldText("max_spend_cad", c.max_spend_cad)}`,
           `Reversibility: ${c.reversibility || "Not stated"}`].filter(Boolean),
-        confirmLabel: actionLabel(a.action), danger: verb === "revoke",
+        confirmLabel: a.label || actionLabel(a.action), danger: isDanger,
         requiresStepUp: !!a.requires_step_up,
         reasonLabel: isApprove || a.requires_step_up ? "Why are you deciding this?" : "Note",
         reasonRequired: isApprove || !!a.requires_step_up,
@@ -139,6 +152,7 @@ function approvalCard(c, { stale, rerender, open = false, readAt = null }) {
       statusPill(c.executable === false ? "BLOCKED" : "PENDING", c.executable === false ? "NOT EXECUTABLE" : "AWAITING YOU")),
     h("p", { class: "card-meta" }, "Inbox read: ", freshness(c.as_of || readAt || null)),
     h("p", { class: "proposal" }, c.proposed_action || "Proposed action not stated."),
+    lauraFrames(c),
     h("details", { class: "review", open },
       h("summary", null, `Review evidence (${evidence.length}) and decide`,
         c.deadline ? h("span", { class: "muted small" }, ` · due ${relTime(c.deadline)}`) : null),

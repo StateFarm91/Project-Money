@@ -135,7 +135,16 @@ def generated_frame_verdict(db, slug: str, version: str, f) -> dict:
             row = s.get(ImageCandidate, int(cid))
             if row is not None and row.sha256 == f.sha256:
                 checks = dict(row.checks or {})
-                checks["_technical"] = {"status": row.technical_status}
+                tech = row.technical_status
+                if row.laura_present:
+                    # D-OWNER-LAURA-REVIEW: the owner's step-up review of these exact bytes
+                    # (a "not Laura" always; a confirmation only under the ruling) is read
+                    # here as in `gallery_persist.frame_matrix`, never written back.
+                    from ..visual import identity_gate as _IG
+
+                    checks, tech, _rev = _IG.checks_with_owner_review(
+                        db, row.sha256 or "", checks, tech)
+                checks["_technical"] = {"status": tech}
                 cand = {"sha256": row.sha256, "role": row.role, "model": row.model,
                         "references": list(row.references or []),
                         "prompt_version": row.prompt_version,

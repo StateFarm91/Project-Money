@@ -261,7 +261,7 @@ def execute(db, *, actor: str, expected_digest: str, session_public_id: str = ""
                       f"({current['eligible_count']} eligible now)")
     batch = current["digest"][:16]
     approved, skipped = [], []
-    laura_runs: list[str] = []
+    laura_runs: list[dict] = []
     ids = [i["id"] for i in current["eligible"]]
     with db.session() as s:
         rows = {r.id: r for r in s.scalars(select(OwnerAction).where(OwnerAction.id.in_(ids)))}
@@ -288,7 +288,7 @@ def execute(db, *, actor: str, expected_digest: str, session_public_id: str = ""
                 except laura_approval.Refused as exc:
                     skipped.append({"id": row.id, "why": f"Laura gallery: {exc}"[:300]})
                     continue
-                laura_runs.append(got["run_key"])
+                laura_runs.append(got)
                 moved = {"from": owner_queue.OPEN, "changed": True}
             else:
                 moved = owner_queue.transition(s, row, state, reason, actor=actor, now=now)
@@ -317,13 +317,19 @@ def execute(db, *, actor: str, expected_digest: str, session_public_id: str = ""
     if recertify_laura:
         from ...visual import laura_approval
 
-        for run_key in laura_runs:      # after the approvals committed: re-judge each gallery
+        for got in laura_runs:   # after the approvals committed: review + re-judge each gallery
+            run_key = got["run_key"]
             try:
-                recertified[run_key] = laura_approval.after_decision(db, run_key)
+                # D-OWNER-LAURA-REVIEW: the press is the owner's step-up, so it is also the
+                # identity review of each eligible frame's bytes, exactly as the card route.
+                after = laura_approval.after_approval(db, got)
+                recertified[run_key] = {**(after.get("recertified") or {}),
+                                        "identity_reviews": after.get("identity_reviews")}
             except Exception as exc:  # noqa: BLE001 - recorded; the approval stands
                 recertified[run_key] = {"certified": False,
                                         "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
     return {"batch": batch, "approved_count": len(approved), "approved": approved,
             "skipped": skipped, "excluded_by_category": current["excluded_by_category"],
-            "laura_galleries": recertified if recertify_laura else laura_runs,
+            "laura_galleries": (recertified if recertify_laura
+                                else [g["run_key"] for g in laura_runs]),
             "at": now.isoformat()}

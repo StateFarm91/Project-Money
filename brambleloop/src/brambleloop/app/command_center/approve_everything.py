@@ -459,7 +459,7 @@ def execute(db, *, actor: str, expected_digest: str, confirm: bool,
     from . import approvals
 
     now = _now(now)
-    laura_runs: list[str] = []
+    laura_runs: list[dict] = []
     if not actor.startswith("owner:"):
         raise Refused("only an owner session may approve the owner queue")
     if confirm is not True:
@@ -580,7 +580,7 @@ def execute(db, *, actor: str, expected_digest: str, confirm: bool,
                             session_public_id=session_public_id, now=now)
                 except laura_approval.Refused as exc:
                     raise Refused(f"Laura gallery {row.requirement_key}: {exc}"[:300]) from None
-                laura_runs.append(got["run_key"])
+                laura_runs.append(got)
                 moved = {"from": owner_queue.OPEN, "changed": True}
             else:
                 moved = owner_queue.transition(s, row, state, reason, actor=actor, now=now)
@@ -603,9 +603,12 @@ def execute(db, *, actor: str, expected_digest: str, confirm: bool,
     if laura_runs:
         from ...visual import laura_approval
 
-        for run_key in laura_runs:      # after the approvals committed: re-judge each gallery
+        for got in laura_runs:   # after the approvals committed: review + re-judge each gallery
+            run_key = got["run_key"]
             try:
-                laura[run_key] = laura_approval.after_decision(db, run_key)
+                after = laura_approval.after_approval(db, got)
+                laura[run_key] = {**(after.get("recertified") or {}),
+                                  "identity_reviews": after.get("identity_reviews")}
             except Exception as exc:  # noqa: BLE001 - recorded; the approval stands
                 laura[run_key] = {"certified": False,
                                   "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
@@ -706,7 +709,7 @@ def execute_items(db, *, actor: str, items: list, confirm: bool,
             for w in grant_items:
                 fail(w[1], None, "operator credential not configured; no grant can be signed")
             grant_items = []
-    laura_runs: list[str] = []
+    laura_runs: list[dict] = []
     with db.session() as s:
         from ...runtime.release import _serialise_owner_queue
 
@@ -809,9 +812,12 @@ def execute_items(db, *, actor: str, items: list, confirm: bool,
     if laura_runs:
         from ...visual import laura_approval
 
-        for run_key in laura_runs:
+        for got in laura_runs:
+            run_key = got["run_key"]
             try:
-                laura[run_key] = laura_approval.after_decision(db, run_key)
+                after = laura_approval.after_approval(db, got)
+                laura[run_key] = {**(after.get("recertified") or {}),
+                                  "identity_reviews": after.get("identity_reviews")}
             except Exception as exc:  # noqa: BLE001 - recorded; the approval stands
                 laura[run_key] = {"certified": False,
                                   "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
@@ -881,7 +887,7 @@ def _write_row(s, one, row, bucket, again, detail, *, actor, now, cap, left, lau
                                         owner_directive=directive,
                                         via="approve_everything",
                                         session_public_id=session_public_id, now=now)
-        laura_runs.append(got["run_key"])
+        laura_runs.append(got)
         moved = {"from": owner_queue.OPEN, "changed": True}
     else:
         moved = owner_queue.transition(s, row, state, reason, actor=actor, now=now)
