@@ -6,8 +6,8 @@ Starting state (production-like, every step through the real handlers):
   gate.certify -> assets.build (certified US/UK PDFs) -> listing.seo -> listing.package
   for the Launch-0 `housewarming-key-basket` (its real blockers are the sample-photo image
   reason and the two publish-time gates, so D-MAIN-IMAGE-ADMISSION admits it), with
-  D-OWNER-APPROVE-ALL applied by the real `ops.owner_directives.apply` (the two paid
-  activations, nothing else).
+  D-OWNER-APPROVE-ALL applied by the real `ops.owner_directives.apply` (its paid activations,
+  plus D-OWNER-PHOTO-VISION's anthropic-vision, which no probe opens here; nothing else).
 
 What runs for real: the durable JobQueue and the real `Worker` claiming every job type the
 chain enqueues (nothing is called by hand after the seed), the capability probe, the paid
@@ -164,7 +164,13 @@ def production_like():
                                                  "release": rh})
     assert job.status is JobStatus.DONE, job.last_error
     out = D.apply(db)
-    assert sorted(out["activated"]) == ["flux-3-image:generation", "openai-vision:vision"], out
+    # Every triple the owner directives authorise (`owner_directives.ACTIVATIONS`: since
+    # D-OWNER-PHOTO-VISION also anthropic-vision, which stays closed here -- no vision probe
+    # has passed, so the routed judge still asks openai-vision). Read from the table, never a
+    # hand-kept list that a new directive silently breaks.
+    want = sorted(f"{p}:{s}" for p, s in D.ACTIVATIONS)
+    assert {"flux-3-image:generation", "openai-vision:vision"} <= set(want), want
+    assert sorted(out["activated"]) == want and not out["refused"], out
     return db, version, rh
 
 

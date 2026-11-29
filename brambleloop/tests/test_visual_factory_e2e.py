@@ -73,7 +73,12 @@ def test_a2_the_gallery_meets_the_seven_frame_campaign_standard():
     card = R["run"]["card"]
     assert len(card["roles"]) == 7, [r["role"] for r in card["roles"]]
     assert card["campaign_standard"]["ok"] is True, card["campaign_standard"]
-    assert card["set_check"]["ok"] is True, card["set_check"]
+    # ENG-COASTER-SIDES (19i35): the Laura requirement's UNKNOWN allowance is the identity
+    # verifier's alone; a Laura frame whose Product Truth is UNKNOWN (unverified product, as on
+    # V1 here) does not satisfy D-OWNER-LAURA-MANDATORY. That is the set check's only problem.
+    assert card["set_check"]["ok"] is False, card["set_check"]
+    assert [p["kind"] for p in card["set_check"]["problems"]] == ["laura_lifestyle_missing"], \
+        card["set_check"]
 
 
 def test_a3_identity_and_product_qa_ran_on_every_generated_frame_and_are_counted():
