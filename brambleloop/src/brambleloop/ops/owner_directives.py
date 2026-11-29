@@ -43,14 +43,17 @@ ACTIVATIONS: dict[tuple[str, str], dict] = {
     # owner's plan short). Monthly unchanged at CA$40; the company's CA$100/month is unchanged.
     ("flux-3-image", "generation"): {"daily_ceiling_cad": 10.0, "monthly_ceiling_cad": 40.0,
                                      "per_gallery_cad": 6.0},
-    ("openai-vision", "vision"): {"daily_ceiling_cad": 2.0, "monthly_ceiling_cad": 10.0,
+    # D-OWNER-VISION-RAISE (2026-11-29T16:15Z): daily CA$2.00 -> CA$5.00 for both vision
+    # vendors (AMENDMENTS). Monthly (CA$10 each) and per gallery (CA$1) unchanged; the
+    # company's CA$100/month is unchanged.
+    ("openai-vision", "vision"): {"daily_ceiling_cad": 5.0, "monthly_ceiling_cad": 10.0,
                                   "per_gallery_cad": 1.0},
     # D-OWNER-PHOTO-VISION (2026-11-28T16:50Z): the second, independent vision vendor, so Laura
     # identity can get two readings from different vendors (two OpenAI readings count as one).
     # The owner, in their own words in the integrating session: "Im on my phone. You do it. I
     # approve" -- answering the exact request for anthropic-vision at CA$2/day, CA$10/month,
     # CA$1 per gallery. It carries its OWN directive id, window and actor (`DIRECTIVES`).
-    ("anthropic-vision", "vision"): {"daily_ceiling_cad": 2.0, "monthly_ceiling_cad": 10.0,
+    ("anthropic-vision", "vision"): {"daily_ceiling_cad": 5.0, "monthly_ceiling_cad": 10.0,
                                      "per_gallery_cad": 1.0},
 }
 
@@ -88,6 +91,20 @@ AMENDMENTS: dict[tuple[str, str], dict] = {
         "decided_at": datetime(2026, 11, 28, 0, 0, tzinfo=timezone.utc),
         "fields": ("daily_ceiling_cad", "per_gallery_cad"),
         "owner_words": "up the photo budget i dont care. Get it right.",
+    },
+    # D-OWNER-VISION-RAISE: the owner answered the exact request "reply 'raise vision to 5'"
+    # (both vision vendors CA$2 -> CA$5/day; monthly unchanged) with "Raise".
+    ("openai-vision", "vision"): {
+        "decision": "D-OWNER-VISION-RAISE",
+        "decided_at": datetime(2026, 11, 29, 16, 15, tzinfo=timezone.utc),
+        "fields": ("daily_ceiling_cad",),
+        "owner_words": "Raise",
+    },
+    ("anthropic-vision", "vision"): {
+        "decision": "D-OWNER-VISION-RAISE",
+        "decided_at": datetime(2026, 11, 29, 16, 15, tzinfo=timezone.utc),
+        "fields": ("daily_ceiling_cad",),
+        "owner_words": "Raise",
     },
 }
 

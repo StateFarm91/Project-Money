@@ -60,7 +60,7 @@ def test_1_written_once_inside_its_window_at_the_owners_ceilings():
     assert actor == "owner-directive:D-OWNER-PHOTO-VISION"
     assert su["owner_directive"] == "D-OWNER-PHOTO-VISION"
     assert su["session_public_id"] is None and su["step_up_performed"] is False
-    assert (day, month, gallery) == (2.0, 10.0, 1.0)
+    assert (day, month, gallery) == (5.0, 10.0, 1.0)
     assert G.activation_state(db, "anthropic-vision", "vision", now=NOW)["active"]
 
 
@@ -106,7 +106,7 @@ def test_4_its_authority_is_its_own():
             provider="anthropic-vision", scope="vision",
             activated_by="owner-directive:D-OWNER-PHOTO-VISION",
             step_up={"owner_directive": "D-OWNER-PHOTO-VISION", "session_public_id": None},
-            **{**base, "daily_ceiling_cad": 5.0}))
+            **{**base, "daily_ceiling_cad": 9.0}))
     assert not G.activation_state(wide, "anthropic-vision", "vision", now=NOW)["active"]
 
 
@@ -115,7 +115,7 @@ def test_5_the_original_directive_is_unchanged():
     assert D.directive_for("openai-vision", "vision")[0] == D.DIRECTIVE_ID
     assert D.DIRECTIVES[D.DIRECTIVE_ID]["sunset"] == D.SUNSET
     assert D.ACTIVATIONS[("openai-vision", "vision")] == {
-        "daily_ceiling_cad": 2.0, "monthly_ceiling_cad": 10.0, "per_gallery_cad": 1.0}
+        "daily_ceiling_cad": 5.0, "monthly_ceiling_cad": 10.0, "per_gallery_cad": 1.0}
 
 
 if __name__ == "__main__":
