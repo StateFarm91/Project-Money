@@ -125,7 +125,17 @@ def handle_sale_pipeline_sweep(ctx: JobContext) -> dict:
     except Exception as exc:  # noqa: BLE001 - the re-drive never fails the sweep
         parity_redriven = [{"error": f"{type(exc).__name__}: {str(exc)[:200]}"}]
     out["parity_evidence_redriven"] = parity_redriven[:30]
-    out["work_done"] = bool(out.get("work_done") or any("key" in r for r in parity_redriven))
+    # 19I44-STALE-HALT: a resolved halt re-records the package within the hour.
+    try:
+        repackaged = SPL.stale_halt_repackages(
+            ctx.db, lambda agent, jt, inputs, key: ctx.enqueue(agent, jt, inputs,
+                                                               idempotency_key=key),
+            hour=datetime.now(timezone.utc).strftime("%Y%m%d%H"))
+    except Exception as exc:  # noqa: BLE001 - never fails the sweep
+        repackaged = [{"error": f"{type(exc).__name__}: {str(exc)[:200]}"}]
+    out["stale_halt_repackaged"] = repackaged[:30]
+    out["work_done"] = bool(out.get("work_done") or any("key" in r for r in parity_redriven)
+                            or any("key" in r for r in repackaged))
     closed = SPL.resolved_signatures(ctx.db)
     if closed:
         with ctx.db.session() as s:

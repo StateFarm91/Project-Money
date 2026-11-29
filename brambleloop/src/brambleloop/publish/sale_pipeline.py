@@ -1553,6 +1553,51 @@ def sweep(db, *, follow, now: datetime | None = None, incident=None) -> dict:
             "work_done": bool(admitted or redriven or incidents or returned)}
 
 
+def stale_halt_repackages(db, enqueue, *, hour: str) -> list[dict]:
+    """19I44-STALE-HALT: re-record the listing package of a release whose image runs are
+    parked by the for-sale admission ONLY on the product's own staleness ("halted (#173)" /
+    "rebuild outstanding (#172)") once `release_gates.staleness` no longer reports either.
+
+    Admission reads the RECORDED package, refreshed by the 6-hourly `listing.package` sweep
+    or an event. Production 2026-11-29: three releases' galleries sat parked on a halt that
+    had already resolved until the next sweep. This only asks for a fresh package (once per
+    release and hour); admission still comes from that package and every gate is re-judged.
+    A still-open halt, any other blocker, or anything unreadable enqueues nothing."""
+    from ..ops.rebuild_graph import CURABLE_REFUSAL_PREFIXES
+    from ..visual import image_production as IP
+
+    out: list[dict] = []
+    for slug, version, release in candidates(db):
+        try:
+            runs = [r for r in (IP.get_run(db, k) for k in _image_run_keys(slug, version,
+                                                                             release))
+                    if r is not None]
+            if not runs or not any(r.get("state") == IP.SALE_WAITING for r in runs):
+                continue
+            adm = IP.sale_admission(db, slug, version, release)
+            if adm.get("admitted"):
+                continue
+            other = list(adm.get("non_image_blockers") or [])
+            if not other or len(other) >= 10 or not all(
+                    isinstance(b, dict) and b.get("source") == "release_gates.for_publish"
+                    and str(b.get("why") or "").strip().startswith(CURABLE_REFUSAL_PREFIXES)
+                    for b in other):
+                continue
+            from . import release_gates
+
+            st = release_gates.staleness(db, slug=slug)
+            if any(str(r).strip().startswith(CURABLE_REFUSAL_PREFIXES)
+                   for r in (st.get("reasons") or [])):
+                continue
+            key = f"sale-repackage:{slug}@{version}@{release[:16]}:h{hour}"
+            enqueue("listing", "listing.package",
+                    {"slug": slug, "version": version, "release": release}, key)
+            out.append({"slug": slug, "version": version, "key": key})
+        except Exception:  # noqa: BLE001 - unreadable enqueues nothing; the sweep remains
+            continue
+    return out
+
+
 def _evidence_redrives(db, rows: list[dict], *, follow, hour: str) -> list[dict]:
     """ENG-FIRST-LISTING-PATH: re-enter a waiting stage when the evidence it waits on has
     changed, outside the bounded stall re-drive count.
