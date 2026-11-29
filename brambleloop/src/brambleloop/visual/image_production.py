@@ -242,6 +242,27 @@ def stage_key(slug: str, version: str, release: str, stage: str, round_: int = 0
             + (f":{round_}" if round_ else "") + (f":e{epoch}" if epoch else ""))
 
 
+# ENG-GEN-STALL (production 2026-11-28, 18:14Z and 19:54Z): a run parked in a non-spending
+# wait and later re-entered at its first stage (`_readmit`, `sale_pipeline_ops.start_images`)
+# got a fresh key for that first stage only. Every later stage of the re-entered pass used the
+# plain `stage_key`, which the earlier pass of the same epoch had already used. The handler's
+# continuation guard found the old job under that key (DONE with a park or a different
+# output) and raised "visual continuation is missing, mismatched or terminal", so the stage
+# dead-lettered after its own work was recorded: market-basket-small and housewarming-key-
+# basket (both routes) sat in reference_preparation / product_generation with no live job,
+# and no image candidate was made after 18:14Z. Where the guard did accept the old job, the
+# chain stopped silently instead. The re-entry now names an admission wave; it rides on every
+# stage's inputs and key of that pass, so each pass has its own continuation keys. Paid-call
+# replay identity (`operation_for`) is unchanged: a stage re-run in a new wave still replays
+# the paid call its earlier pass made, and never pays twice.
+ADMISSION_WAVE = "admission_wave"
+
+
+def admission_suffix(wave) -> str:
+    """The key suffix of a re-entered pass ('' outside one)."""
+    return f"#admitted{wave}" if wave not in (None, "") else ""
+
+
 def prompt_version(db) -> str:
     try:
         from ..improve.league import incumbent_payload
@@ -439,9 +460,12 @@ def _readmit(db, enqueue, key: str, slug: str, version: str, release: str,
         inputs["route"] = route
     if run.get("restarts"):
         inputs["epoch"] = run["restarts"]
+    # ENG-GEN-STALL: the wave rides on every stage of this pass (`_run_stage.go`), so the
+    # re-entered pass never reuses a continuation key its earlier pass already holds.
+    inputs[ADMISSION_WAVE] = str(waits)
     job = enqueue(inputs, stage_key(slug, version, release, STAGES[0][0], 0,
                                     run.get("restarts") or 0, "", route)
-                  + f"#admitted{waits}")
+                  + admission_suffix(str(waits)))
     if job is not None:
         from sqlalchemy.orm.attributes import flag_modified
 
@@ -1749,7 +1773,11 @@ def _run_stage(db, inputs: dict, *, follow, generator=None, judges=None) -> dict
             nxt["epoch"] = epoch
         if ns:
             nxt.update(ns=ns, controlled_run_id=controlled)
-        follow(nxt, stage_key(slug, version, release, next_stage, rnd, epoch, ns, route))
+        wave = inputs.get(ADMISSION_WAVE)
+        if wave not in (None, ""):
+            nxt[ADMISSION_WAVE] = str(wave)
+        follow(nxt, stage_key(slug, version, release, next_stage, rnd, epoch, ns, route)
+               + admission_suffix(wave))
         return next_stage
 
     def block(why: str, *, exhausted: bool = False, record: dict | None = None):
