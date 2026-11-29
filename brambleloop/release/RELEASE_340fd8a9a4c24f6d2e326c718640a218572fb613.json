@@ -1,0 +1,76 @@
+{
+  "deployable": {
+    "dirs": [
+      "src/"
+    ],
+    "excluded": [
+      "__pycache__/",
+      "*.pyc",
+      "*.pyo",
+      "symlinks"
+    ],
+    "files": [
+      "requirements.lock"
+    ],
+    "prefix_stripped": "brambleloop/"
+  },
+  "full_log": {
+    "note": "per-test log, outside the image; release/ holds its summary",
+    "path": "research/release_evidence/20261129T095412Z-470.full.log",
+    "relative_to": "brambleloop/",
+    "sha256": "da8165ad948dd9747a1d43ce457747d3ed698e99044aba020ef26fdf5927e36e"
+  },
+  "kind": "brambleloop.release_record",
+  "note": "commit this file, suite_runs/ and full_log on top of `sha`; the deploy guard and the runtime boot guard read it from git / the image, never from artifacts/",
+  "recorded_at": "2026-11-29T14:09:39Z",
+  "release_eligible": true,
+  "sha": "340fd8a9a4c24f6d2e326c718640a218572fb613",
+  "signing": {
+    "allowed_signers": {
+      "configured": false,
+      "readable": false
+    },
+    "claimed": false,
+    "independently_verifiable": false,
+    "intentional_unsigned": true,
+    "required": false,
+    "status": "unavailable",
+    "unsigned": [
+      {
+        "sha": "340fd8a9a4c24f6d2e326c718640a218572fb613",
+        "status": "N"
+      }
+    ],
+    "why": "no commit is signed and no usable signing key is configured: signing is unavailable here, and is not claimed"
+  },
+  "source_tree_sha256": "e163240c18361f0d1bc39268d5f842e90f53df7e7d6661086097f4d9802cf055",
+  "suite_log": {
+    "path": "suite_runs/20261129T095412Z-470.log",
+    "sha256": "c31cde593bde79f0c895eee0210d1d2b92987859c6bf90bb0dfcb3acfb55b063"
+  },
+  "suite_record": {
+    "path": "suite_runs/20261129T095412Z-470.json",
+    "sha256": "ac9b27f6e52bbb85339c7b31a45806c9a31eae219702288208e53488d438c866"
+  },
+  "supply_chain": {
+    "change_since_deployed": {
+      "added": [],
+      "base": "2adf8b2f3c6eae740bcd913c437a5089668116ca",
+      "base_had_lock": true,
+      "hash_changed_same_version": [],
+      "material": false,
+      "removed": [],
+      "version_changed": []
+    },
+    "distributions": 39,
+    "findings": [],
+    "hashes": 1471,
+    "lock_sha256": "7cf62ec5f56537a19ea2b53ea969e095a9cbec04c4a7f31c75b84b62425e9ddc",
+    "ok": true,
+    "problems": [],
+    "sbom_components": 39,
+    "sbom_sha256": "9d682282848ae47621765ba235acf2964fcdae18b84e8b9ce77e5a4fb34ec481",
+    "status": "verified"
+  },
+  "version": 1
+}
