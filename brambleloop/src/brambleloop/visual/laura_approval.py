@@ -273,6 +273,45 @@ def _decide_in(s, db, row, *, decision: str, actor: str, step_up: bool, via: str
             "frames": [f["sha256"] for f in frames]}
 
 
+def _record_identity_reviews(db, decided: dict, *, actor: str, via: str) -> list[dict]:
+    """D-OWNER-LAURA-REVIEW (prepared, OFF until the owner rules): the owner's step-up approval
+    of this card is also the identity review of each frame eligible for one (HOLD only for the
+    unqualified biometric floor; `identity_gate.review_eligible`). Under the ruling it is
+    recorded as `confirmed_same_person` with the step-up, per exact frame bytes. Without the
+    ruling nothing is recorded and identity is unchanged."""
+    from . import identity_gate as IG
+    from .image_records import ImageCandidate, ensure_tables
+
+    if not IG.laura_review_ruled():
+        return []
+    ensure_tables(db)
+    out = []
+    for sha in decided.get("frames") or []:
+        with db.session() as s:
+            from sqlalchemy import select
+
+            row = s.scalar(select(ImageCandidate).where(
+                ImageCandidate.run_key == decided.get("run_key"),
+                ImageCandidate.sha256 == sha).order_by(ImageCandidate.id.desc()).limit(1))
+            check = dict((row.checks or {}).get("identity") or {}) if row is not None else {}
+        ok, why = IG.review_eligible(check)
+        if not ok:
+            out.append({"sha256": sha, "recorded": False, "why": why})
+            continue
+        rid = IG.open_review(db, product_class="laura_generated_frame",
+                             subject=f"{decided.get('run_key')}#{sha[:12]}",
+                             gate={"review_required": True, "band": IG.BAND_REVIEW,
+                                   "why": check.get("why") or "", "judges": check.get("judges"),
+                                   "biometric": check.get("biometric"),
+                                   "validity": check.get("validity")},
+                             image_sha256=sha)
+        IG.resolve(db, rid, decision="confirmed_same_person", reviewer=actor,
+                   note=f"{IG.LAURA_REVIEW_RULING}: approved on the Laura gallery card",
+                   step_up=True, via=via)
+        out.append({"sha256": sha, "recorded": True, "review_id": rid})
+    return out
+
+
 def after_decision(db, run_key: str, *, enqueue_package: bool = True) -> dict:
     """An approval re-judges the gallery for its certificate now (internal, deterministic),
     and on certification re-assembles the listing package, as the worker's stage does."""
@@ -310,6 +349,8 @@ def decide(db, key: str, *, decision: str, actor: str, step_up: bool, via: str =
                        .order_by(OwnerAction.id.desc()).limit(1))
         out = _decide_in(s, db, row, decision=decision, actor=actor, step_up=step_up, via=via,
                          session_public_id=session_public_id, note=note, now=now)
+    if decision == APPROVED and step_up is True:
+        out["identity_reviews"] = _record_identity_reviews(db, out, actor=actor, via=via)
     if recertify and decision == APPROVED:
         out["recertified"] = after_decision(db, out["run_key"])
     return out

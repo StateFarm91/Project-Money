@@ -329,6 +329,22 @@ def frame_matrix(db, row, *, job: str, laura_expected: bool,
         if gate == "anatomy" and st == NA and laura:
             st, why = UNMEASURED, "anatomy: a frame with Laura must be judged for anatomy"
         gates[gate] = {"status": st, "owner": owner, "why": why}
+    review = None
+    if laura and gates.get("identity", {}).get("status") == UNMEASURED:
+        # D-OWNER-LAURA-REVIEW (prepared, OFF until the owner rules; `identity_gate`): the
+        # owner's step-up review of these exact bytes stands in for the unqualified floor.
+        from . import identity_gate as IG
+
+        review = IG.owner_review_identity(db, row.sha256 or "", checks.get("identity"))
+        if review is not None:
+            gates["identity"] = {"status": PASS, "owner": ID_AGENT, "why": review["why"],
+                                 "basis": review["basis"]}
+        elif review_only_assume_laura_approved and IG.laura_review_ruled() and \
+                IG.review_eligible(checks.get("identity"))[0]:
+            # the card is the review: asked only to decide whether to raise it
+            gates["identity"] = {"status": PASS, "owner": ID_AGENT,
+                                 "why": "hypothetical: the owner's identity review is pending "
+                                        "on this gallery's card"}
     if laura:
         from . import canonical
 
@@ -338,6 +354,9 @@ def frame_matrix(db, row, *, job: str, laura_expected: bool,
         # these exact bytes for this exact gallery run. Nothing else reads as approved.
         status = LA.publication_status(db, row.sha256 or "", row.run_key)
         ok = status == canonical.PUBLICATION_APPROVED_STATUS
+        if not ok and review is not None:
+            # D-OWNER-LAURA-REVIEW: the same step-up review satisfies her publication gate
+            ok, status = True, canonical.PUBLICATION_APPROVED_STATUS
         if review_only_assume_laura_approved and not ok:
             # Only `laura_approval.raise_card` asks this: "would the gallery be verified if
             # the owner approved Laura?" Its result is never certified or written.
