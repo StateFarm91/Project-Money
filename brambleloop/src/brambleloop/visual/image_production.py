@@ -1757,10 +1757,8 @@ def _run_stage(db, inputs: dict, *, follow, generator=None, judges=None) -> dict
     judges = judges or (exp.judges(db) if exp is not None else CG.RealJudges(db))
     if exp is not None:
         plan = exp.plan
-    elif route == SP.FLUX_ROUTE:
-        plan = SP.flux_campaign_plan(run["listing"]) if _is_launch(run["listing"]) else None
     else:
-        plan = SP.campaign_plan(run["listing"]) if _is_launch(run["listing"]) else None
+        plan = _run_plan(run["listing"], route)
     max_att = exp.max_attempts_per_role if exp is not None else MAX_ATTEMPTS_PER_ROLE
 
     def operation_for(role: str, segment: str = "") -> str:
@@ -1813,7 +1811,8 @@ def _run_stage(db, inputs: dict, *, follow, generator=None, judges=None) -> dict
             return block(f"release binding {bind['status']}: {bind['why']}",
                          record={"evidence": bind})
         if plan is None:
-            return block(f"{run['listing']} has no shot plan (not a Launch-0 listing)")
+            return block(f"{run['listing']} has no shot plan: nobody has said what this product "
+                         f"is (no category on its record)")
         if not _spend_admitted(db, gen, exp, controlled, slug, version, release):
             return {"run_key": key, **_update(db, key, stage=stage, status=AWAITING_PRE_IMAGE,
                                                record={"evidence": bind, "outputs": {
@@ -4958,6 +4957,17 @@ def _recommend(not_ready: list, view: dict) -> list[str]:
         out.append("publication: F-852 refuses generated product imagery; an owner policy "
                    "decision is required (VISREF E4), or a photo of a made sample")
     return sorted(set(out))
+
+
+def _run_plan(listing: str, route) -> dict | None:
+    """The run's shot plan: a Launch-0 listing's, or (19I46-NEW-PRODUCT-PLAN) a certified
+    catalogue product's from its own record. None only when nobody has said what it is."""
+    try:
+        if route == SP.FLUX_ROUTE:
+            return SP.flux_campaign_plan(listing)
+        return SP.campaign_plan(listing)
+    except SP.NoShotPlan:
+        return None
 
 
 def _is_launch(listing: str) -> bool:

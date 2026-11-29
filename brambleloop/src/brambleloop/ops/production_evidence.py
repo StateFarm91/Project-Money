@@ -35,6 +35,7 @@ from __future__ import annotations
 import os
 
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 PASS_WINDOW_HOURS = 24
@@ -338,6 +339,81 @@ def _legacy(detail) -> bool:
     return legacy_incomplete(detail)
 
 
+def _sig_family(sig) -> str:
+    head = str(sig or "").split(":", 1)[0]
+    return head if re.fullmatch(r"[a-z][a-z0-9_-]{0,40}", head) else "other"
+
+
+def _rebuild_diagnosis(db, incomplete) -> dict:
+    """19I46-REBUILD-DIAG: per open rebuild-incomplete row (capped), its budget state, the
+    families of what refuses its marketing rebuild, and the piece state of every stale
+    marketing key it names. Read-only; unreadable is reported, never guessed."""
+    try:
+        from sqlalchemy import select
+
+        from ..core.models import ContentPiece
+        from ..ops.artefacts import CONTENT_SUPERSEDED, content_published, marketing_key
+        from ..ops.rebuild_graph import incomplete_exhausted, refusal_category
+        from ..publish import release_gates
+
+        with db.session() as s:
+            pieces = list(s.execute(select(ContentPiece.product_slug, ContentPiece.channel,
+                                           ContentPiece.title, ContentPiece.state,
+                                           ContentPiece.detail)))
+        state_of: dict[str, str] = {}
+        for slug, ch, title, state, detail in pieces:
+            k = marketing_key(slug, ch, title)
+            st = ("published" if content_published(state, detail) else
+                  "superseded" if state == CONTENT_SUPERSEDED else "live")
+            # the strongest sign wins: published > live > superseded
+            rank = {"published": 3, "live": 2, "superseded": 1}
+            if rank[st] > rank.get(state_of.get(k, ""), 0):
+                state_of[k] = st
+        import time as _time
+
+        out, deadline = {}, _time.monotonic() + 20.0   # the gate reads are bounded in time
+        for sig, n, d in sorted(incomplete, key=lambda r: r[0])[:12]:
+            d = d or {}
+            slug = sig.split(":", 1)[1]
+            stale = [str(k) for k in (d.get("stale") or [])]
+            mk = Counter()
+            for k in stale:
+                if k.startswith("marketing_asset:"):
+                    mk[state_of.get(k.split(":", 1)[1], "no_piece")] += 1
+            row = {"report_count": int(n or 0), "attempts": d.get("attempts"),
+                   "held": bool(d.get("held")), "parked": bool(d.get("parked")),
+                   "exhausted": incomplete_exhausted(n, d),
+                   "held_commit": str(d.get("held_commit") or "")[:12],
+                   "rearmed_before": bool(d.get("hold_released") or d.get("budget_reset")),
+                   "refused_by": sorted({refusal_category(r)
+                                         for r in (d.get("refused_by") or [])}),
+                   "stale_by_class": dict(Counter(k.split(":", 1)[0] for k in stale)),
+                   "stale_marketing_piece_state": dict(mk)}
+            try:
+                if _time.monotonic() > deadline:
+                    raise TimeoutError("diagnosis time budget spent")
+                st = release_gates.staleness(db, slug=slug)
+                graph = st.get("rebuild") or {}
+                own = {f"stale-artefact:{k}" for k in (graph.get("outstanding") or [])
+                       if str(k).startswith("marketing_asset:")}
+                other = release_gates._halting_other_than_staleness(
+                    db, slug, own, set(graph.get("fresh") or ()) | set(graph.get("retired")
+                                                                       or ()))
+                row.update({
+                    "outstanding_only_marketing": bool(st.get("outstanding_only_marketing")),
+                    "outstanding": len(graph.get("outstanding") or []),
+                    "outstanding_marketing": len(own),
+                    "halting_other_by_family": dict(Counter(_sig_family(x) for x in other)),
+                    "halting_other_stale_marketing_in_outstanding": sum(
+                        1 for x in other if x in own)})
+            except Exception as exc:  # noqa: BLE001
+                row["gate"] = _unreadable(exc)
+            out[slug] = row
+        return out
+    except Exception as exc:  # noqa: BLE001
+        return _unreadable(exc)
+
+
 def stale_rebuilds(db, *, now: datetime) -> dict:
     from sqlalchemy import select
 
@@ -420,6 +496,9 @@ def stale_rebuilds(db, *, now: datetime) -> dict:
         "rebuilds_refused_reasons": sorted({str((d or {}).get("why") or "")[:120]
                                             for (d,) in refused})[:EXAMPLES],
         "open_rebuild_incomplete": len(incomplete),
+        # 19I46-REBUILD-DIAG: why each open rebuild-incomplete row is not converging, from the
+        # row itself and the gate its marketing rebuild reads (fixed vocabulary and counts).
+        "rebuild_incomplete_diagnosis": _rebuild_diagnosis(db, incomplete),
         # round 2 (review M-A/M-B): a legacy row exhausted by count (no `held` written) is
         # held too, and the named reason is shown, not only the slug.
         "rebuild_incomplete_held": sorted(sig.split(":", 1)[1] for sig, _n, d in incomplete

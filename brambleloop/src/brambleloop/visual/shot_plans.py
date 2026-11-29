@@ -170,11 +170,42 @@ def wearable_template(*, sizes: int = 1, colours: int = 1) -> dict:
 
 
 def _listing_shape(slug: str) -> tuple[str, int, int, str]:
+    from ..products import launch0
+
+    if slug not in launch0.LAUNCH0_SLUGS:
+        return _released_shape(slug)
     from .launch_imagery import _listing_parts
 
     _cand, cirs, category = _listing_parts(slug)
     colours = len(cirs[0].colors or {})
     return category, len(cirs), colours, cirs[0].slug
+
+
+class NoShotPlan(LookupError):
+    """Nobody has said what this product is, so no gallery can be planned for it."""
+
+
+def _released_shape(slug: str) -> tuple[str, int, int, str]:
+    """19I46-NEW-PRODUCT-PLAN: a certified product outside Launch-0 (a catalogue design that
+    came through radar -> design -> certification, e.g. chunky-ribbed-scarf) is planned from
+    its own record, exactly as the release chain files it (`runtime.release._product_record`),
+    and its engineered CIR. Production 19i45: such runs were blocked forever at
+    retrieve_release with "has no shot plan (not a Launch-0 listing)", so no new product could
+    ever reach a gallery. An unknown category stays a refusal: never a default."""
+    from ..runtime.pipeline import _engineered_cir
+    from ..runtime.release import _product_record
+
+    record = _product_record(slug, {}) or {}
+    category = str(record.get("category") or "")
+    if not category:
+        raise NoShotPlan(f"{slug}: nobody has said what this product is (no category)")
+    try:
+        cir = _engineered_cir(slug)
+    except Exception as exc:  # noqa: BLE001 - no buildable design is no plan, with the reason
+        raise NoShotPlan(f"{slug}: no engineered design ({type(exc).__name__})") from exc
+    if cir is None:
+        raise NoShotPlan(f"{slug}: no engineered design")
+    return category, 1, len(cir.colors or {}), slug
 
 
 def plan_for(slug: str) -> dict:

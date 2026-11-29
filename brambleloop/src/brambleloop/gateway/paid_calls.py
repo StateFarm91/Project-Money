@@ -478,6 +478,17 @@ def _replay(scope: _Scope, row: PaidCallRecord, effect: str, idem: str, fp: str,
 CROSS_JOB_REPLAY: dict[str, timedelta] = {
     # weekly cadence: one proof per week is the work, and its retries are the same work
     "seasonal.cycle_proof": timedelta(days=7),
+    # 19I46-VISION-DEDUPE (production 4ba702466, 2026-11-29 18:41Z): `paid_call_dedupe` read
+    # 27 repeated billed requests, almost all `anthropic.vision`: intel.gallery_analysis
+    # re-read the identical competitor gallery 3-4 times a day and creative.regate re-judged
+    # the identical candidate in a new job. Both spent the vision daily ceiling the product
+    # photography needed. The request fingerprint covers the model, the prompt and the image
+    # bytes, so the answer already paid for IS the answer to this request; asking again would
+    # only buy a different sample of the same question (verdict shopping for regate).
+    "intel.gallery_analysis": timedelta(days=7),
+    "creative.regate": timedelta(days=7),
+    "assets.build": timedelta(days=1),
+    "launch.readiness": timedelta(days=1),
 }
 
 
