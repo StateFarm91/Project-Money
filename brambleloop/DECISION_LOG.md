@@ -5208,3 +5208,9 @@ It contains:
 The freeze resumes on this tree until a full-suite record exists.
 
 Authority: the owner's directives of 2026-11-28 and 29 ("Hurry", "Better be done p0 before December").
+
+## D-OWNER-DEPLOY-19i40 — 2026-11-29
+
+Batch 19i40 is a test-only fix on top of 19i39. test_image_ad's VesselBFL stub chose the view from the diagram-led prompt's words, so it never recognised manual_method/2's camera text. It now reads manual_method.CAMERA.
+
+It is deployed so that the release record runs on the deployed tree. There is no production code change.
