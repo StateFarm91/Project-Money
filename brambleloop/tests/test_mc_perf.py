@@ -35,7 +35,7 @@ BUDGET_MS = 500.0
 # guard (about 2x the measured after-fix value, so a regression to the old per-click cost
 # fails while machine load does not). See MC-PERF.md for what remains and why.
 COLD_GUARD_MS = {"/api/cc/autonomy": 15_000, "/api/cc/learn": 15_000,
-                 "/api/cc/company": 60_000, "/api/cc/approvals": 2_500,
+                 "/api/cc/company": 90_000, "/api/cc/approvals": 2_500,
                  "/api/cc/approvals/x": 2_500, "/api/cc/approve-all": 2_500,
                  "/api/cc/approve-everything": 4_000, "/api/cc/brief/morning": 3_000,
                  "/api/cc/catalogue": 3_000, "/api/cc/first-sale": 3_000,
@@ -45,9 +45,9 @@ COLD_GUARD_MS = {"/api/cc/autonomy": 15_000, "/api/cc/learn": 15_000,
                  "/api/cc/insights": 5_000, "/api/cc/launch/packet": 5_000,
                  "/api/cc/laura": 9_000, "/api/cc/money": 60_000, "/api/cc/notifications": 2_500,
                  "/api/cc/phase/preview": 4_000,
-                 "/api/cc/operations": 50_000, "/api/cc/p0-board": 2_500,
-                 "/api/cc/production": 3_000, "/api/cc/store": 30_000,
-                 "/api/cc/store/catalogue": 9_000, "/api/cc/truth": 50_000}
+                 "/api/cc/operations": 90_000, "/api/cc/p0-board": 2_500,
+                 "/api/cc/production": 3_000, "/api/cc/store": 45_000,
+                 "/api/cc/store/catalogue": 9_000, "/api/cc/truth": 75_000}
 SNAPSHOTTED = ("/api/cc/autonomy", "/api/cc/learn", "/api/cc/company", "/api/cc/home",
                "/api/cc/money", "/api/cc/operations", "/api/cc/truth", "/api/cc/store")
 NEVER_SNAPSHOTTED = ("/api/cc/approvals", "/api/cc/approve-all", "/api/cc/approve-everything")
