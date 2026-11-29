@@ -5278,3 +5278,11 @@ Batch 19i43 is deployed under the owner's standing P0 directive ("Please just fi
 ## D-OWNER-DEPLOY-19i44 — 2026-11-29
 
 Batch 19i44 is released under the owner's standing P0 directive ("Please just finish p0"). It fixes three gallery-path defects found in production after the 19i43 boot guard lifted: (1) 19I44-RESERVATION-NET: a held CA$6 admission reservation counted the gallery's spend twice (ledger + reservation); it now counts only the unspent remainder, floored at 0. (2) 19I44-STALE-HALT: the hourly sale sweep re-records the listing package of a release parked only on its own staleness once `release_gates.staleness` clears, instead of waiting up to 6 h for the package sweep; admission still comes only from a freshly recorded package. (3) 19I44-ANCHOR-NO-BYTES: a provider-error product anchor with no image is never the anchor the fidelity gate judges; the bounded attempt count decides, and the paid gate still guards every call. No gate is weakened and no cap is raised. The boot guard forces SHADOW until this tree's full record is green and recorded.
+
+## D-OWNER-VISION-RAISE — 2026-11-29
+
+The owner answered the exact request "reply 'raise vision to 5'" (both vision vendors' daily ceiling CA$2 -> CA$5 so galleries can be judged tonight; monthly CA$10 each and the company CA$100/month unchanged) with "Raise" at about 16:15Z. Implemented as a reviewed `owner_directives` amendment: `ACTIVATIONS` daily_ceiling_cad 5.0 for openai-vision and anthropic-vision, and an `AMENDMENTS` entry for each that lifts only the live row's daily ceiling, once, audited as `owner_directive.amended`. Recorded as owner_directed_without_attestation; no step-up happened and none is claimed. Pinned by tests/test_owner_vision_raise.py.
+
+## D-OWNER-DEPLOY-19i45 — 2026-11-29
+
+Batch 19i45 (D-OWNER-VISION-RAISE on top of 19i44) is released under the owner's standing P0 directive. It replaces the 19i44 record run, which is archived unfinished; the boot guard forces SHADOW until the 19i45 tree's full record is green and recorded.
