@@ -780,6 +780,16 @@
    "override": "D-OWNER-DEPLOY-19i40",
    "authorization": "owner chat directive 2026-11-29 ('Hurry up. Better be done p0 before December')",
    "rollback_to": "afcd03f50fa3629f921c567ee59c67936388e8b5"
+  },
+  {
+   "sha": "61194453158caa0039fe8f54c70b4d38d0c36e2d",
+   "batch": "19i41",
+   "code": "61194453",
+   "at": "2026-11-29T03:33:00Z",
+   "verify_deploy": "DEPLOYED",
+   "override": "D-OWNER-DEPLOY-19i41",
+   "authorization": "owner chat ruling 2026-11-29 ('Yes') and directive ('Please just finish p0')",
+   "rollback_to": "c77fde5b7449162157f4572661c1315fc2ff3d50"
   }
  ]
 }

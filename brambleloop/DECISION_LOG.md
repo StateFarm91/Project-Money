@@ -5249,3 +5249,12 @@ Batch 19i41 is deployed. It records D-OWNER-LAURA-REVIEW and makes no other chan
   399,650 bytes (350 bytes headroom after earlier lossless icon re-encodes and comment trims), and
   the phase view is ~5 KB. Trimming more documentation to fit an owner control is the wrong trade;
   the budget remains a ratchet that moves only with a written reason.
+
+## D-OWNER-DEPLOY-19i42 — 2026-11-29
+
+Batch 19i42 is deployed. It contains:
+- LAURA-CARD-FLOW (c76069c56): the D-OWNER-LAURA-REVIEW path works end to end from the Approvals tab on a phone. The frames are shown on the card, every approval door records per-frame step-up reviews and re-certifies in the same request, and "Not Laura" rejects individual frames.
+- PHASE-BUTTON (fc77830b4): the owner's Command Center control that moves the phase one step per step-up press, through the unchanged record_transition. The Railway variables are still set by hand.
+- D-PWA-BUDGET-410.
+
+The targeted suites pass: 260 for the Laura flow, then 346 across 31 suites for the merged tree. The record restarts on this tree.
