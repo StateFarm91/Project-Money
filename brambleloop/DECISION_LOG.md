@@ -5269,3 +5269,7 @@ The 19i42 full suite record (20261129T041240Z-459: 13461 passing, 8 suites faili
 - `test_owner_photo_vision` installs the tmp sandbox (hygiene rule).
 - `test_final_closure_matrix`: the cloud record clone lacked the closure-matrix mapping commits, which live on other branches. This is an environment fix only: the record session now fetches those branches. The test is unchanged.
 - Also includes fix/resume-runner-p09 (39fa2bb12), a deterministic kill point.
+
+## D-OWNER-DEPLOY-19i43 — 2026-11-29
+
+Batch 19i43 is deployed under the owner's standing P0 directive ("Please just finish p0"). It contains 19I43-RECORD-REDS and the p09 deterministic kill point. The boot guard keeps forcing SHADOW until the full REQUIRE_CLEAN record on this tree is green and recorded with `deploy_guard record`.
