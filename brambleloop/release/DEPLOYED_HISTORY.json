@@ -810,6 +810,16 @@
    "override": "D-OWNER-DEPLOY-19i43",
    "authorization": "owner chat directive 2026-11-29 ('Please just finish p0. Get an army together.')",
    "rollback_to": "2adf8b2f3c6eae740bcd913c437a5089668116ca"
+  },
+  {
+   "sha": "7af09f6316cf2e21b3859e36647fa5551ab1e501",
+   "batch": "19i43-record",
+   "code": "340fd8a9a",
+   "at": "2026-11-29T14:20:00Z",
+   "verify_deploy": "DEPLOYED",
+   "override": "D-OWNER-DEPLOY-19i43",
+   "authorization": "owner chat directive 2026-11-29 ('Please just finish p0. Get an army together.')",
+   "rollback_to": "340fd8a9a4c24f6d2e326c718640a218572fb613"
   }
  ]
 }

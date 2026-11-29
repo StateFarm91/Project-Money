@@ -5274,3 +5274,7 @@ The 19i42 full suite record (20261129T041240Z-459: 13461 passing, 8 suites faili
 ## D-OWNER-DEPLOY-19i43 — 2026-11-29
 
 Batch 19i43 is deployed under the owner's standing P0 directive ("Please just finish p0"). It contains 19I43-RECORD-REDS and the p09 deterministic kill point. The boot guard keeps forcing SHADOW until the full REQUIRE_CLEAN record on this tree is green and recorded with `deploy_guard record`.
+
+## D-OWNER-DEPLOY-19i44 — 2026-11-29
+
+Batch 19i44 is released under the owner's standing P0 directive ("Please just finish p0"). It fixes three gallery-path defects found in production after the 19i43 boot guard lifted: (1) 19I44-RESERVATION-NET: a held CA$6 admission reservation counted the gallery's spend twice (ledger + reservation); it now counts only the unspent remainder, floored at 0. (2) 19I44-STALE-HALT: the hourly sale sweep re-records the listing package of a release parked only on its own staleness once `release_gates.staleness` clears, instead of waiting up to 6 h for the package sweep; admission still comes only from a freshly recorded package. (3) 19I44-ANCHOR-NO-BYTES: a provider-error product anchor with no image is never the anchor the fidelity gate judges; the bounded attempt count decides, and the paid gate still guards every call. No gate is weakened and no cap is raised. The boot guard forces SHADOW until this tree's full record is green and recorded.
