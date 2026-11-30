@@ -2285,3 +2285,7 @@ See P0_GAP_REGISTER.json `opus2_open_engineering`.
 ## 2026-11-30T08:30Z tick
 - GitHub MCP retired; #28 now read via `gh api repos/statefarm91/project-money/issues/28/comments?since=...&per_page=100&page=N`. Latest comment still 7057293796 (2026-11-21T04:29Z). Dispatch unchanged (07a41bf1).
 - STOP REASON: no assigned opus2 work; awaiting Main ASSIGN.
+
+## 2026-11-30T09:30Z tick
+- No #28 comments after 7057293796. Dispatch board (6587295178) unchanged since 2026-11-21T04:30Z; its overdue A6 (blocked on CODEX2-3) and V1 entries are stale, no new Main direction. Dispatch branch unchanged (07a41bf1).
+- STOP REASON: no assigned opus2 work; awaiting Main ASSIGN.
