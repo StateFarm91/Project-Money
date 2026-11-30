@@ -1022,7 +1022,19 @@ def publication_gate(db, *, slug: str, current: dict[str, str] | None = None) ->
     # product's marketing rebuild on every attempt.
     from .artefacts import retired as _retired
 
+    from .artefacts import SUPERSEDED as _SUPERSEDED
+
     gone = {_node_key(v.artefact_class, v.artefact_key) for v in verdicts if _retired(v)}
+    # 19I47-SUPERSEDED-OUTSTANDING (production 51cf669a4 readback, 2026-11-30 09:15Z): ten
+    # products held 16-18 non-marketing descendants "outstanding" beside their stale marketing
+    # copy, with no halting row besides their own, so `outstanding_only_marketing` stayed
+    # false and every marketing rebuild was refused "rebuild outstanding (#172)". A node the
+    # check reads SUPERSEDED was built from a release the product has moved past: no chain
+    # rebuilds an old release, and publication already refuses a superseded release on its
+    # own, so like a RETIRED node it is no descendant left to remake.
+    superseded = {_node_key(v.artefact_class, v.artefact_key) for v in verdicts
+                  if v.product_slug == slug and v.state == _SUPERSEDED}
+    gone |= superseded
     outstanding = [k for k in verdict["outstanding"]
                    if k in nodes and nodes[k].product_slug == slug and k not in gone]
     evidence = [{"key": _node_key(c, k), "built_at": str(built)}
@@ -1040,6 +1052,7 @@ def publication_gate(db, *, slug: str, current: dict[str, str] | None = None) ->
         # next sweep's "retired, not stale" close exactly as a FRESH one awaits "rebuilt".
         "retired": sorted(_node_key(v.artefact_class, v.artefact_key) for v in verdicts
                           if v.product_slug == slug and _retired(v)),
+        "superseded": sorted(superseded),
         "changed": {ref: {"old": previous.get(ref), "new": fp}
                     for ref, fp in sorted(changed.items())},
         "rebuilt_evidence": evidence[:40],

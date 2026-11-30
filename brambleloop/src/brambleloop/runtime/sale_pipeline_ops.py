@@ -134,8 +134,17 @@ def handle_sale_pipeline_sweep(ctx: JobContext) -> dict:
     except Exception as exc:  # noqa: BLE001 - never fails the sweep
         repackaged = [{"error": f"{type(exc).__name__}: {str(exc)[:200]}"}]
     out["stale_halt_repackaged"] = repackaged[:30]
+    # 19I47-REPLAN: runs blocked only by the retired Launch-0-only plan rule wait again.
+    try:
+        from ..visual import image_production as _IP
+
+        replanned = _IP.unblock_replanned(ctx.db)
+    except Exception as exc:  # noqa: BLE001 - never fails the sweep
+        replanned = [{"error": f"{type(exc).__name__}: {str(exc)[:200]}"}]
+    out["replanned"] = replanned[:30]
     out["work_done"] = bool(out.get("work_done") or any("key" in r for r in parity_redriven)
-                            or any("key" in r for r in repackaged))
+                            or any("key" in r for r in repackaged)
+                            or any(r.get("unblocked") for r in replanned))
     closed = SPL.resolved_signatures(ctx.db)
     if closed:
         with ctx.db.session() as s:

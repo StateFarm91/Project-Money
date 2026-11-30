@@ -403,6 +403,9 @@ def _rebuild_diagnosis(db, incomplete) -> dict:
                     "outstanding_only_marketing": bool(st.get("outstanding_only_marketing")),
                     "outstanding": len(graph.get("outstanding") or []),
                     "outstanding_marketing": len(own),
+                    "outstanding_by_class": dict(Counter(
+                        str(k).split(":", 1)[0] for k in (graph.get("outstanding") or []))),
+                    "superseded_set_aside": len(graph.get("superseded") or []),
                     "halting_other_by_family": dict(Counter(_sig_family(x) for x in other)),
                     "halting_other_stale_marketing_in_outstanding": sum(
                         1 for x in other if x in own)})

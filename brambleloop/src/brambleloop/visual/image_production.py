@@ -4970,6 +4970,38 @@ def _run_plan(listing: str, route) -> dict | None:
         return None
 
 
+# 19I47-REPLAN: runs blocked at retrieve_release by the pre-19i46 Launch-0-only plan rule
+# (production: bobble-floor-pillow run 23, chunky-ribbed-scarf run 31) never re-entered, since
+# `run_stage` skips a blocked run. Once a plan exists for the listing, such a run returns to
+# the non-spending pre-image wait; the sale pipeline re-enters it through both spend
+# admissions exactly like any other run waiting there. Nothing is generated or spent here.
+LEGACY_NO_PLAN = "has no shot plan (not a Launch-0 listing)"
+
+
+def unblock_replanned(db) -> list[dict]:
+    from sqlalchemy import select
+
+    from .image_records import ImageProductionRun, ensure_tables
+
+    ensure_tables(db)
+    with db.session() as s:
+        rows = [(r.run_key, r.listing or r.slug) for r in s.scalars(
+            select(ImageProductionRun).where(
+                ImageProductionRun.status == "blocked",
+                ImageProductionRun.stage == "retrieve_release",
+                ImageProductionRun.blocked_reason.like(f"%{LEGACY_NO_PLAN}%")))]
+    out = []
+    for key, listing in rows:
+        if _run_plan(listing, route_of_key(key)) is None:
+            out.append({"run_key": key, "unblocked": False, "why": "still no shot plan"})
+            continue
+        _update(db, key, stage="retrieve_release", status=AWAITING_PRE_IMAGE,
+                record={"outputs": {"waiting": _ADMISSION_WHY,
+                                    "replanned": "19I47-REPLAN: a shot plan now exists"}})
+        out.append({"run_key": key, "unblocked": True})
+    return out
+
+
 def _is_launch(listing: str) -> bool:
     from ..products import launch0
 

@@ -42,6 +42,27 @@ def test_a_product_nobody_has_described_still_has_no_plan():
     assert IP._run_plan("no-such-product", None) is None
 
 
+def _blocked_run(db, slug):
+    key = IP._ensure_run(db, slug, "1.0.0", "a" * 64, "", SP.FLUX_ROUTE)
+    IP._update(db, key, stage="retrieve_release",
+               blocked=f"{slug} {IP.LEGACY_NO_PLAN}")
+    return key
+
+
+def test_19i47_a_run_blocked_by_the_old_rule_waits_again_for_admission():
+    import test_w4_ownerimg as O
+
+    db = O.make_db()
+    pillow = _blocked_run(db, "bobble-floor-pillow")
+    unknown = _blocked_run(db, "no-such-product")
+    got = {r["run_key"]: r for r in IP.unblock_replanned(db)}
+    assert got[pillow]["unblocked"] and not got[unknown]["unblocked"], got
+    assert IP.get_run(db, pillow)["state"] == IP.AWAITING_PRE_IMAGE
+    assert IP.get_run(db, unknown)["state"] == "blocked"
+    # idempotent: nothing left to unblock
+    assert [r for r in IP.unblock_replanned(db) if r.get("unblocked")] == []
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     assert tests, "no tests collected"
