@@ -40,7 +40,7 @@ def test_a_held_row_is_diagnosed():
     assert row["held"] and row["exhausted"] and row["refused_by"] == ["halted_173"], row
     assert row["stale_marketing_piece_state"] == {"live": 1, "superseded": 1,
                                                   "no_piece": 1}, row
-    assert "outstanding_only_marketing" in row or "gate" in row, row
+    assert "artefacts_by_state_and_class" in row, row
 
 
 if __name__ == "__main__":

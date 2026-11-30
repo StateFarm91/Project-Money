@@ -354,8 +354,6 @@ def _rebuild_diagnosis(db, incomplete) -> dict:
         from ..core.models import ContentPiece
         from ..ops.artefacts import CONTENT_SUPERSEDED, content_published, marketing_key
         from ..ops.rebuild_graph import incomplete_exhausted, refusal_category
-        from ..publish import release_gates
-
         with db.session() as s:
             pieces = list(s.execute(select(ContentPiece.product_slug, ContentPiece.channel,
                                            ContentPiece.title, ContentPiece.state,
@@ -369,9 +367,8 @@ def _rebuild_diagnosis(db, incomplete) -> dict:
             rank = {"published": 3, "live": 2, "superseded": 1}
             if rank[st] > rank.get(state_of.get(k, ""), 0):
                 state_of[k] = st
-        import time as _time
-
-        out, deadline = {}, _time.monotonic() + 20.0   # the gate reads are bounded in time
+        _current, verdicts = shared_provenance(db)
+        out = {}
         for sig, n, d in sorted(incomplete, key=lambda r: r[0])[:12]:
             d = d or {}
             slug = sig.split(":", 1)[1]
@@ -389,28 +386,15 @@ def _rebuild_diagnosis(db, incomplete) -> dict:
                                          for r in (d.get("refused_by") or [])}),
                    "stale_by_class": dict(Counter(k.split(":", 1)[0] for k in stale)),
                    "stale_marketing_piece_state": dict(mk)}
-            try:
-                if _time.monotonic() > deadline:
-                    raise TimeoutError("diagnosis time budget spent")
-                st = release_gates.staleness(db, slug=slug)
-                graph = st.get("rebuild") or {}
-                own = {f"stale-artefact:{k}" for k in (graph.get("outstanding") or [])
-                       if str(k).startswith("marketing_asset:")}
-                other = release_gates._halting_other_than_staleness(
-                    db, slug, own, set(graph.get("fresh") or ()) | set(graph.get("retired")
-                                                                       or ()))
-                row.update({
-                    "outstanding_only_marketing": bool(st.get("outstanding_only_marketing")),
-                    "outstanding": len(graph.get("outstanding") or []),
-                    "outstanding_marketing": len(own),
-                    "outstanding_by_class": dict(Counter(
-                        str(k).split(":", 1)[0] for k in (graph.get("outstanding") or []))),
-                    "superseded_set_aside": len(graph.get("superseded") or []),
-                    "halting_other_by_family": dict(Counter(_sig_family(x) for x in other)),
-                    "halting_other_stale_marketing_in_outstanding": sum(
-                        1 for x in other if x in own)})
-            except Exception as exc:  # noqa: BLE001
-                row["gate"] = _unreadable(exc)
+            # 19I48-EVIDENCE-PERF: the per-slug gate read re-ran `current_from_db` once per
+            # row (test_evidence_perf). The diagnosis now reads the request's ONE shared
+            # provenance check: this product's artefacts by class and verdict state, which
+            # names a superseded / stale / unproven descendant without a second check.
+            states: dict[str, Counter] = {}
+            for v in verdicts.values():
+                if v.product_slug == slug:
+                    states.setdefault(str(v.state), Counter())[v.artefact_class] += 1
+            row["artefacts_by_state_and_class"] = {k: dict(c) for k, c in sorted(states.items())}
             out[slug] = row
         return out
     except Exception as exc:  # noqa: BLE001

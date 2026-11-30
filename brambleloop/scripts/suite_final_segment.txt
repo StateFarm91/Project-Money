@@ -336,3 +336,4 @@ tests/test_first_listing_live.py
 tests/test_laura_identity_path.py
 tests/test_cc_phase_button.py
 tests/test_phase_preview_background.py
+tests/test_rebuild_diagnosis.py
